@@ -1,0 +1,217 @@
+//! Provider parsing and install planning against mock Modrinth/CurseForge
+//! servers (no network, no API key needed).
+
+use launcher_mods::{plan_install, Conflict, ContentManager, Target};
+use launcher_providers::{curseforge::CurseForge, modrinth::Modrinth, ContentKind, Provider, Providers, SearchQuery, VersionFilter};
+use serde_json::json;
+use wiremock::matchers::{header, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn mr_version(id: &str, project: &str, number: &str, kind: &str, deps: serde_json::Value, date: &str) -> serde_json::Value {
+    json!({
+        "id": id, "project_id": project, "name": number, "version_number": number, "version_type": kind,
+        "game_versions": ["26.4.1"], "loaders": ["fabric"], "date_published": date,
+        "files": [{ "url": format!("https://cdn.example/{project}-{number}.jar"), "filename": format!("{project}-{number}.jar"),
+                    "size": 10, "primary": true, "hashes": { "sha1": "AA" } }],
+        "dependencies": deps
+    })
+}
+
+async fn modrinth(server: &MockServer) -> Providers {
+    let http = launcher_providers::http_client();
+    Providers { modrinth: Modrinth::with_base(http.clone(), &server.uri()), curseforge: CurseForge::with_base(http, &server.uri(), None) }
+}
+
+async fn mount_project(server: &MockServer, id: &str, title: &str, versions: serde_json::Value) {
+    Mock::given(method("GET"))
+        .and(path(format!("/project/{id}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": id, "slug": id, "title": title, "description": "", "body": "", "project_type": "mod"
+        })))
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/project/{id}/members")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/project/{id}/version")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(versions))
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn modrinth_search_maps_hits_and_facets() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/search"))
+        .and(query_param("facets", r#"[["project_type:mod"],["versions:26.4.1"],["categories:quilt","categories:fabric"]]"#))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "hits": [{ "project_id": "AANobbMI", "slug": "sodium", "title": "Sodium", "description": "fast",
+                       "author": "jellysquid3", "icon_url": "", "downloads": 5, "date_modified": "2026-01-01",
+                       "categories": ["optimization"] }],
+            "offset": 0, "total_hits": 1
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let p = modrinth(&server).await;
+    let q = SearchQuery { text: "sodium".into(), game_version: Some("26.4.1".into()), loader: Some("quilt".into()), limit: 10, ..Default::default() };
+    let page = p.search(Provider::Modrinth, &q).await.unwrap();
+    assert_eq!(page.total, 1);
+    assert_eq!(page.hits[0].title, "Sodium");
+    assert_eq!(page.hits[0].icon_url, None, "empty icon URL is treated as none");
+}
+
+#[tokio::test]
+async fn plan_resolves_required_dependencies_and_prefers_releases() {
+    let server = MockServer::start().await;
+    mount_project(
+        &server,
+        "iris",
+        "Iris",
+        json!([
+            mr_version("i2", "iris", "2.0-beta", "beta", json!([]), "2026-03-01"),
+            mr_version("i1", "iris", "1.0", "release", json!([
+                { "project_id": "sodium", "version_id": null, "dependency_type": "required" },
+                { "project_id": "extras", "version_id": null, "dependency_type": "optional" },
+                { "project_id": "optifine", "version_id": null, "dependency_type": "incompatible" }
+            ]), "2026-02-01"),
+        ]),
+    )
+    .await;
+    mount_project(&server, "sodium", "Sodium", json!([mr_version("s1", "sodium", "0.9", "release", json!([]), "2026-01-01")])).await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let cm = ContentManager::new(dir.path().join("minecraft"), dir.path().join("content.json"));
+    let target = Target { game_version: "26.4.1".into(), loader: Some("fabric".into()) };
+    let p = modrinth(&server).await;
+    let plan = plan_install(&p, &[], &target, Provider::Modrinth, ContentKind::Mod, "iris", None).await.unwrap();
+    let names: Vec<_> = plan.files.iter().map(|f| (f.title.as_str(), f.version.version_number.as_str(), f.required_by.as_deref())).collect();
+    assert_eq!(names, [("Iris", "1.0", None), ("Sodium", "0.9", Some("Iris"))]);
+    assert!(plan.conflicts.is_empty());
+    let _ = cm; // folder untouched by planning
+    assert!(!dir.path().join("minecraft").exists());
+}
+
+#[tokio::test]
+async fn vanilla_instance_refuses_mods() {
+    let server = MockServer::start().await;
+    let p = modrinth(&server).await;
+    let target = Target { game_version: "26.4.1".into(), loader: None };
+    let err = plan_install(&p, &[], &target, Provider::Modrinth, ContentKind::Mod, "x", None).await.unwrap_err();
+    assert!(err.to_string().contains("mod loader"));
+}
+
+#[tokio::test]
+async fn curseforge_needs_a_key_and_sends_it() {
+    let server = MockServer::start().await;
+    let http = launcher_providers::http_client();
+    let cf = CurseForge::with_base(http, &server.uri(), None);
+    let q = SearchQuery { text: "jei".into(), limit: 5, ..Default::default() };
+    assert!(matches!(cf.search(&q).await, Err(launcher_providers::ProviderError::MissingApiKey)));
+
+    Mock::given(method("GET"))
+        .and(path("/mods/search"))
+        .and(header("x-api-key", "test-key"))
+        .and(query_param("classId", "6"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": 238222, "name": "JEI", "slug": "jei", "summary": "items", "downloadCount": 3.0e8,
+                       "dateModified": "2026-01-01", "authors": [{ "name": "mezz" }], "categories": [{ "name": "API" }],
+                       "logo": { "thumbnailUrl": "https://media.example/jei.png" }, "classId": 6, "links": {} }],
+            "pagination": { "index": 0, "pageSize": 5, "resultCount": 1, "totalCount": 1 }
+        })))
+        .mount(&server)
+        .await;
+    cf.set_key(Some("test-key".into()));
+    let page = cf.search(&q).await.unwrap();
+    assert_eq!((page.hits[0].id.as_str(), page.hits[0].author.as_str(), page.hits[0].downloads), ("238222", "mezz", 300_000_000));
+
+    Mock::given(method("GET"))
+        .and(path("/mods/999"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&server)
+        .await;
+    assert!(matches!(cf.project("999").await, Err(launcher_providers::ProviderError::BadApiKey)));
+}
+
+#[tokio::test]
+async fn curseforge_restricted_file_becomes_manual_download() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/mods/100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": {
+            "id": 100, "name": "Restricted", "slug": "restricted", "classId": 6,
+            "links": { "websiteUrl": "https://www.curseforge.com/minecraft/mc-mods/restricted" }
+        }})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/mods/100/description"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "<p>Hi</p>" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/mods/100/files"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "id": 7, "modId": 100, "displayName": "Restricted 1.0", "fileName": "restricted-1.0.jar", "releaseType": 1,
+                  "fileDate": "2026-01-02", "fileLength": 5, "downloadUrl": null, "gameVersions": ["26.4.1", "NeoForge"],
+                  "hashes": [{ "value": "ABC", "algo": 1 }], "dependencies": [] },
+                { "id": 6, "modId": 100, "displayName": "Restricted fabric", "fileName": "r-fabric.jar", "releaseType": 1,
+                  "fileDate": "2026-01-03", "fileLength": 5, "downloadUrl": "https://x/r.jar", "gameVersions": ["26.4.1", "Fabric"],
+                  "hashes": [], "dependencies": [] }
+            ],
+            "pagination": { "index": 0, "pageSize": 50, "resultCount": 2, "totalCount": 2 }
+        })))
+        .mount(&server)
+        .await;
+    let http = launcher_providers::http_client();
+    let p = Providers {
+        modrinth: Modrinth::with_base(http.clone(), &server.uri()),
+        curseforge: CurseForge::with_base(http, &server.uri(), Some("k".into())),
+    };
+    // Loader filtering is ours: the Fabric file is newer but doesn't count.
+    let versions = p.curseforge.versions("100", &VersionFilter { game_version: Some("26.4.1".into()), loaders: vec!["neoforge".into()] }).await.unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].loaders, ["neoforge"]);
+
+    let target = Target { game_version: "26.4.1".into(), loader: Some("neoforge".into()) };
+    let plan = plan_install(&p, &[], &target, Provider::CurseForge, ContentKind::Mod, "100", None).await.unwrap();
+    assert!(plan.files.is_empty(), "nothing downloadable");
+    match &plan.conflicts[..] {
+        [Conflict::ManualDownload { filename, page_url, sha1, .. }] => {
+            assert_eq!(filename, "restricted-1.0.jar");
+            assert_eq!(page_url, "https://www.curseforge.com/minecraft/mc-mods/restricted/download/7");
+            assert_eq!(sha1.as_deref(), Some("abc"));
+        }
+        other => panic!("unexpected conflicts {other:?}"),
+    }
+}
+
+#[test]
+fn content_manager_toggle_remove_and_filenames() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = dir.path().join("minecraft");
+    std::fs::create_dir_all(game.join("mods")).unwrap();
+    std::fs::write(game.join("mods/a.jar"), b"not really a jar").unwrap();
+    std::fs::write(game.join("mods/readme.txt"), b"ignored").unwrap();
+    let cm = ContentManager::new(&game, dir.path().join("content.json"));
+    let items = cm.list(Some("fabric")).unwrap();
+    assert_eq!(items.len(), 1);
+    assert!(items[0].enabled);
+    assert_eq!(items[0].title, "a");
+
+    cm.set_enabled(ContentKind::Mod, "a.jar", false).unwrap();
+    assert!(game.join("mods/a.jar.disabled").exists());
+    let items = cm.list(None).unwrap();
+    assert!(!items[0].enabled);
+    assert_eq!(items[0].filename, "a.jar");
+
+    assert!(cm.remove(ContentKind::Mod, "../instance.json").is_err());
+    assert!(cm.set_enabled(ContentKind::Mod, "..\\x.jar", true).is_err());
+    cm.remove(ContentKind::Mod, "a.jar").unwrap();
+    assert!(cm.list(None).unwrap().is_empty());
+}

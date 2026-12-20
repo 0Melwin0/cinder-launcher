@@ -1,0 +1,448 @@
+//! The download engine: shared HTTP client, global concurrency limit,
+//! streaming + hashing, resume, retries and mirrors.
+
+use crate::error::DownloadError;
+use crate::hash::{hash_file, hash_file_into, ExpectedHash, Hasher};
+use crate::job::Job;
+use crate::progress::Progress;
+use futures::StreamExt;
+use reqwest::{header, StatusCode};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex as StdMutex, Weak};
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use tokio::sync::{Mutex, Semaphore};
+
+/// How files that already exist at the destination are checked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VerifyExisting {
+    /// Full hash check (default; catches corruption).
+    Hash,
+    /// Size only (much faster for huge asset sets; use when the user trusts the disk).
+    Size,
+}
+
+#[derive(Clone, Debug)]
+pub struct EngineConfig {
+    /// Maximum simultaneous HTTP transfers across all batches.
+    pub max_concurrent: usize,
+    /// Retries per URL after the first attempt.
+    pub max_retries: u32,
+    pub base_backoff: Duration,
+    pub max_backoff: Duration,
+    pub connect_timeout: Duration,
+    /// Maximum time between two received chunks.
+    pub read_timeout: Duration,
+    pub user_agent: String,
+    pub verify_existing: VerifyExisting,
+}
+
+impl Default for EngineConfig {
+    fn default() -> Self {
+        Self {
+            max_concurrent: 32,
+            max_retries: 4,
+            base_backoff: Duration::from_millis(250),
+            max_backoff: Duration::from_secs(30),
+            connect_timeout: Duration::from_secs(10),
+            read_timeout: Duration::from_secs(30),
+            user_agent: concat!("cinder-launcher/", env!("CARGO_PKG_VERSION")).to_string(),
+            verify_existing: VerifyExisting::Hash,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Downloaded,
+    /// Destination already existed and passed verification.
+    Skipped,
+}
+
+#[derive(Debug, Default)]
+pub struct BatchReport {
+    pub downloaded: usize,
+    pub skipped: usize,
+    pub failed: Vec<(PathBuf, DownloadError)>,
+}
+
+impl BatchReport {
+    pub fn is_success(&self) -> bool {
+        self.failed.is_empty()
+    }
+}
+
+/// Cheap to clone; all clones share one connection pool and concurrency limit.
+#[derive(Clone)]
+pub struct Engine {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    client: reqwest::Client,
+    cfg: EngineConfig,
+    permits: Semaphore,
+    /// Per-destination locks so concurrent batches never write the same file twice.
+    path_locks: StdMutex<HashMap<PathBuf, Weak<Mutex<()>>>>,
+    /// Lifetime totals for bandwidth monitoring.
+    global: Progress,
+}
+
+enum AttemptError {
+    Retry {
+        err: DownloadError,
+        after: Option<Duration>,
+    },
+    Fatal(DownloadError),
+}
+
+impl Engine {
+    pub fn new(cfg: EngineConfig) -> Result<Self, reqwest::Error> {
+        let client = reqwest::Client::builder()
+            .user_agent(&cfg.user_agent)
+            .connect_timeout(cfg.connect_timeout)
+            .read_timeout(cfg.read_timeout)
+            .pool_max_idle_per_host(cfg.max_concurrent)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
+            .build()?;
+        Ok(Self::with_client(client, cfg))
+    }
+
+    pub fn with_client(client: reqwest::Client, cfg: EngineConfig) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                client,
+                permits: Semaphore::new(cfg.max_concurrent.max(1)),
+                cfg,
+                path_locks: StdMutex::new(HashMap::new()),
+                global: Progress::new(),
+            }),
+        }
+    }
+
+    /// The shared HTTP client, for API calls that are not file downloads.
+    pub fn client(&self) -> &reqwest::Client {
+        &self.inner.client
+    }
+
+    pub fn config(&self) -> &EngineConfig {
+        &self.inner.cfg
+    }
+
+    /// Lifetime counters across every batch.
+    pub fn global_progress(&self) -> &Progress {
+        &self.inner.global
+    }
+
+    /// Download a single file.
+    pub async fn download(&self, job: Job) -> Result<Outcome, DownloadError> {
+        let progress = Progress::new();
+        progress.add_planned(1, job.size.unwrap_or(0));
+        Arc::clone(&self.inner).run_job(job, Arc::new(progress)).await
+    }
+
+    /// Download many files concurrently. Jobs with the same destination are merged.
+    /// Never fails as a whole: per-file failures are listed in the report.
+    pub async fn download_all(&self, jobs: Vec<Job>, progress: Arc<Progress>) -> BatchReport {
+        let mut seen = HashSet::new();
+        let jobs: Vec<Job> = jobs
+            .into_iter()
+            .filter(|j| seen.insert(j.dest.clone()))
+            .collect();
+        progress.add_planned(
+            jobs.len() as u64,
+            jobs.iter().filter_map(|j| j.size).sum(),
+        );
+
+        // Bound the number of spawned tasks; the semaphore bounds network transfers.
+        let width = self.inner.cfg.max_concurrent.max(1) * 2;
+        let mut results = futures::stream::iter(jobs)
+            .map(|job| {
+                let inner = Arc::clone(&self.inner);
+                let progress = Arc::clone(&progress);
+                let dest = job.dest.clone();
+                async move {
+                    let res = tokio::spawn(inner.run_job(job, progress)).await;
+                    (dest, res)
+                }
+            })
+            .buffer_unordered(width);
+
+        let mut report = BatchReport::default();
+        while let Some((dest, res)) = results.next().await {
+            match res {
+                Ok(Ok(Outcome::Downloaded)) => report.downloaded += 1,
+                Ok(Ok(Outcome::Skipped)) => report.skipped += 1,
+                Ok(Err(e)) => report.failed.push((dest, e)),
+                Err(join) => {
+                    progress.file_failed();
+                    report
+                        .failed
+                        .push((dest.clone(), DownloadError::io(dest, std::io::Error::other(join))))
+                }
+            }
+        }
+        report
+    }
+}
+
+impl Inner {
+    fn path_lock(&self, path: &Path) -> Arc<Mutex<()>> {
+        let mut map = self.path_locks.lock().unwrap();
+        if let Some(lock) = map.get(path).and_then(Weak::upgrade) {
+            return lock;
+        }
+        if map.len() > 4096 {
+            map.retain(|_, w| w.strong_count() > 0);
+        }
+        let lock = Arc::new(Mutex::new(()));
+        map.insert(path.to_path_buf(), Arc::downgrade(&lock));
+        lock
+    }
+
+    async fn run_job(self: Arc<Self>, job: Job, progress: Arc<Progress>) -> Result<Outcome, DownloadError> {
+        let res = self.run_job_inner(&job, &progress).await;
+        match &res {
+            Ok(Outcome::Downloaded) => {
+                progress.file_downloaded();
+                self.global.file_downloaded();
+            }
+            Ok(Outcome::Skipped) => {
+                progress.file_skipped();
+                self.global.file_skipped();
+            }
+            Err(e) => {
+                tracing::warn!(dest = %job.dest.display(), error = %e, "download failed");
+                progress.file_failed();
+                self.global.file_failed();
+            }
+        }
+        res
+    }
+
+    async fn run_job_inner(&self, job: &Job, progress: &Progress) -> Result<Outcome, DownloadError> {
+        let lock = self.path_lock(&job.dest);
+        let _guard = lock.lock().await;
+
+        if !job.always_fetch && self.is_valid(job).await {
+            return Ok(Outcome::Skipped);
+        }
+        if job.urls.is_empty() {
+            return Err(DownloadError::NoUrls { path: job.dest.clone() });
+        }
+        if let Some(parent) = job.dest.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|e| DownloadError::io(parent, e))?;
+        }
+        let part = part_path(&job.dest);
+
+        let mut last_err = None;
+        for url in &job.urls {
+            for attempt in 0..=self.cfg.max_retries {
+                let result = {
+                    let _permit = self.permits.acquire().await.expect("semaphore never closed");
+                    self.attempt(url, job, &part, progress).await
+                };
+                match result {
+                    Ok(()) => return Ok(Outcome::Downloaded),
+                    Err(AttemptError::Fatal(e)) => {
+                        tracing::debug!(%url, error = %e, "fatal, trying next mirror");
+                        last_err = Some(e);
+                        break;
+                    }
+                    Err(AttemptError::Retry { err, after }) => {
+                        tracing::debug!(%url, attempt, error = %err, "retryable failure");
+                        last_err = Some(err);
+                        if attempt < self.cfg.max_retries {
+                            tokio::time::sleep(after.unwrap_or_else(|| self.backoff(attempt))).await;
+                        }
+                    }
+                }
+            }
+        }
+        Err(last_err.expect("at least one attempt was made"))
+    }
+
+    async fn is_valid(&self, job: &Job) -> bool {
+        let Ok(meta) = tokio::fs::metadata(&job.dest).await else {
+            return false;
+        };
+        if !meta.is_file() {
+            return false;
+        }
+        if job.size.is_some_and(|s| s != meta.len()) {
+            return false;
+        }
+        match (&job.hash, self.cfg.verify_existing) {
+            (Some(expected), VerifyExisting::Hash) => matches!(
+                hash_file(&job.dest, expected).await,
+                Ok(actual) if actual == expected.hex()
+            ),
+            _ => true,
+        }
+    }
+
+    fn backoff(&self, attempt: u32) -> Duration {
+        let exp = self
+            .cfg
+            .base_backoff
+            .saturating_mul(1u32 << attempt.min(16))
+            .min(self.cfg.max_backoff);
+        // Full jitter in [exp/2, exp] so retries from many tasks do not align.
+        let half = exp / 2;
+        half + Duration::from_millis(random_below(half.as_millis() as u64))
+    }
+
+    async fn attempt(&self, url: &str, job: &Job, part: &Path, progress: &Progress) -> Result<(), AttemptError> {
+        let io = |e| AttemptError::Fatal(DownloadError::io(part, e));
+
+        let mut offset = match tokio::fs::metadata(part).await {
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        };
+        if job.size.is_some_and(|s| offset >= s) {
+            // A complete-but-unrenamed or oversized part: start over.
+            let _ = tokio::fs::remove_file(part).await;
+            offset = 0;
+        }
+
+        let mut req = self.client.get(url);
+        if offset > 0 {
+            req = req.header(header::RANGE, format!("bytes={offset}-"));
+        }
+        let resp = req.send().await.map_err(|e| classify_network(url, e))?;
+        let status = resp.status();
+
+        if status == StatusCode::RANGE_NOT_SATISFIABLE {
+            let _ = tokio::fs::remove_file(part).await;
+            return Err(AttemptError::Retry {
+                err: DownloadError::Status { url: url.into(), status: status.as_u16() },
+                after: Some(Duration::ZERO),
+            });
+        }
+        if !status.is_success() {
+            let err = DownloadError::Status { url: url.into(), status: status.as_u16() };
+            return Err(if is_retryable_status(status) {
+                AttemptError::Retry { err, after: retry_after(&resp, self.cfg.max_backoff * 2) }
+            } else {
+                AttemptError::Fatal(err)
+            });
+        }
+
+        let resuming = offset > 0 && status == StatusCode::PARTIAL_CONTENT;
+        let (mut file, mut hasher) = if resuming {
+            let hasher = match &job.hash {
+                Some(h) => {
+                    let mut hasher = h.hasher();
+                    let p = part.to_path_buf();
+                    let hasher = tokio::task::spawn_blocking(move || {
+                        hash_file_into(&p, &mut hasher).map(|_| hasher)
+                    })
+                    .await
+                    .map_err(|e| io(std::io::Error::other(e)))?
+                    .map_err(io)?;
+                    Some(hasher)
+                }
+                None => None,
+            };
+            let file = tokio::fs::OpenOptions::new().append(true).open(part).await.map_err(io)?;
+            (file, hasher)
+        } else {
+            offset = 0;
+            let file = tokio::fs::File::create(part).await.map_err(io)?;
+            (file, job.hash.as_ref().map(ExpectedHash::hasher))
+        };
+
+        let mut written = offset;
+        let mut stream = resp.bytes_stream();
+        let mut buf = tokio::io::BufWriter::with_capacity(128 * 1024, &mut file);
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| classify_network(url, e))?;
+            if let Some(h) = hasher.as_mut() {
+                h.update(&chunk);
+            }
+            buf.write_all(&chunk).await.map_err(io)?;
+            written += chunk.len() as u64;
+            progress.add_bytes(chunk.len() as u64);
+            self.global.add_bytes(chunk.len() as u64);
+        }
+        buf.flush().await.map_err(io)?;
+        drop(buf);
+        drop(file);
+
+        if let Some(expected) = job.size {
+            if written != expected {
+                let _ = tokio::fs::remove_file(part).await;
+                return Err(AttemptError::Retry {
+                    err: DownloadError::SizeMismatch { path: job.dest.clone(), expected, actual: written },
+                    after: None,
+                });
+            }
+        }
+        if let (Some(expected), Some(hasher)) = (&job.hash, hasher) {
+            let actual = finalize(hasher);
+            if actual != expected.hex() {
+                let _ = tokio::fs::remove_file(part).await;
+                return Err(AttemptError::Retry {
+                    err: DownloadError::HashMismatch {
+                        path: job.dest.clone(),
+                        expected: expected.hex().to_string(),
+                        actual,
+                    },
+                    after: None,
+                });
+            }
+        }
+
+        tokio::fs::rename(part, &job.dest)
+            .await
+            .map_err(|e| AttemptError::Fatal(DownloadError::io(&job.dest, e)))
+    }
+}
+
+fn finalize(h: Hasher) -> String {
+    h.finalize_hex()
+}
+
+pub(crate) fn part_path(dest: &Path) -> PathBuf {
+    let mut s = dest.as_os_str().to_owned();
+    s.push(".part");
+    PathBuf::from(s)
+}
+
+fn is_retryable_status(s: StatusCode) -> bool {
+    s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS || s == StatusCode::REQUEST_TIMEOUT
+}
+
+fn classify_network(url: &str, e: reqwest::Error) -> AttemptError {
+    let fatal = e.is_builder() || e.is_redirect();
+    let err = DownloadError::Network { url: url.into(), source: e };
+    if fatal {
+        AttemptError::Fatal(err)
+    } else {
+        AttemptError::Retry { err, after: None }
+    }
+}
+
+/// `Retry-After` in seconds (HTTP-date form is treated as absent), capped.
+fn retry_after(resp: &reqwest::Response, cap: Duration) -> Option<Duration> {
+    resp.headers()
+        .get(header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(|s| Duration::from_secs(s).min(cap))
+}
+
+fn random_below(n: u64) -> u64 {
+    use std::hash::BuildHasher;
+    if n == 0 {
+        return 0;
+    }
+    std::collections::hash_map::RandomState::new().hash_one(std::time::Instant::now()) % n
+}

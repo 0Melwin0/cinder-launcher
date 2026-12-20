@@ -1,0 +1,40 @@
+[workspace]
+resolver = "2"
+members = ["crates/launcher-download", "crates/launcher-mc", "crates/launcher-java", "crates/launcher-launch", "crates/launcher-auth", "crates/launcher-instance", "crates/launcher-loaders", "crates/launcher-providers", "crates/launcher-mods", "crates/launcher-cli", "app/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2", "gzip", "json"] }
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4", features = ["derive", "env"] }
+tempfile = "3"
+wiremock = "0.6"
+
+launcher-download = { path = "crates/launcher-download" }
+launcher-mc = { path = "crates/launcher-mc" }
+launcher-java = { path = "crates/launcher-java" }
+launcher-launch = { path = "crates/launcher-launch" }
+launcher-auth = { path = "crates/launcher-auth" }
+launcher-instance = { path = "crates/launcher-instance" }
+launcher-loaders = { path = "crates/launcher-loaders" }
+launcher-providers = { path = "crates/launcher-providers" }
+launcher-mods = { path = "crates/launcher-mods" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

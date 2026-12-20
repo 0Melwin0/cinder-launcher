@@ -1,0 +1,10 @@
+/target
+node_modules/
+/app/dist
+*.part
+/.launcher-data
+# local settings and secrets never belong in the repo
+.env
+.env.*
+*.local
+.claude/settings.local.json

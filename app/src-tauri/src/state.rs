@@ -1,0 +1,111 @@
+use crate::settings::Settings;
+use crate::tasks::Tasks;
+use launcher_auth::{Accounts, KeyringStore, KEYRING_SERVICE};
+use launcher_download::{Engine, EngineConfig, VerifyExisting};
+use launcher_instance::InstanceManager;
+use launcher_launch::LogLine;
+use launcher_mc::{Environment, Installer, Layout, VersionManifest};
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::oneshot;
+
+pub const LOG_CAPACITY: usize = 5000;
+
+pub struct RunningGame {
+    pub started_at: u64,
+    pub stop: Option<oneshot::Sender<()>>,
+}
+
+pub struct AppState {
+    pub layout: Layout,
+    pub env: Environment,
+    pub engine: Engine,
+    pub installer: Installer,
+    pub loaders: launcher_loaders::Loaders,
+    pub providers: launcher_providers::Providers,
+    pub cf_key_loaded: tokio::sync::OnceCell<()>,
+    pub instances: Arc<InstanceManager>,
+    pub accounts: Arc<Accounts>,
+    pub settings: Mutex<Settings>,
+    pub settings_path: PathBuf,
+    pub tasks: Tasks,
+    pub running: Mutex<HashMap<String, RunningGame>>,
+    pub logs: Mutex<HashMap<String, VecDeque<LogLine>>>,
+    pub manifest: tokio::sync::Mutex<Option<(Instant, VersionManifest)>>,
+    pub started: Instant,
+    pub ready_ms: Mutex<Option<u64>>,
+}
+
+impl AppState {
+    pub fn new(started: Instant) -> Result<Self, String> {
+        let layout = match std::env::var_os("LAUNCHER_DATA_DIR") {
+            Some(d) => Layout::new(std::path::absolute(PathBuf::from(d)).map_err(|e| e.to_string())?),
+            None => Layout::platform_default().ok_or("cannot determine the data directory")?,
+        };
+        let settings_path = layout.root().join("settings.json");
+        let settings = Settings::load(&settings_path).sanitized();
+        let engine = Engine::new(EngineConfig {
+            max_concurrent: settings.max_concurrent_downloads,
+            // Launch-time checks use sizes; "Repair" runs a full hash check.
+            verify_existing: VerifyExisting::Size,
+            ..Default::default()
+        })
+        .map_err(|e| e.to_string())?;
+        let env = Environment::current();
+        let installer = Installer::new(engine.clone(), layout.clone(), env.clone());
+        let instances = InstanceManager::open(layout.instances(), &layout.root().join("launcher.db"), layout.root().join("trash"))
+            .map_err(|e| e.to_string())?;
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("cinder-launcher/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let accounts = Accounts::new(layout.root().join("accounts.json"), Arc::new(KeyringStore::new(KEYRING_SERVICE)), http);
+        let loaders = launcher_loaders::Loaders::new(engine.clone(), installer.clone());
+        Ok(Self {
+            layout,
+            env,
+            engine,
+            loaders,
+            providers: launcher_providers::Providers::new(None),
+            cf_key_loaded: tokio::sync::OnceCell::new(),
+            installer,
+            instances: Arc::new(instances),
+            accounts: Arc::new(accounts),
+            settings: Mutex::new(settings),
+            settings_path,
+            tasks: Tasks::default(),
+            running: Mutex::new(HashMap::new()),
+            logs: Mutex::new(HashMap::new()),
+            manifest: tokio::sync::Mutex::new(None),
+            started,
+            ready_ms: Mutex::new(None),
+        })
+    }
+
+    /// Version manifest, refreshed at most every 10 minutes.
+    pub async fn manifest(&self) -> Result<VersionManifest, String> {
+        let mut cache = self.manifest.lock().await;
+        if let Some((at, m)) = cache.as_ref() {
+            if at.elapsed() < Duration::from_secs(600) {
+                return Ok(m.clone());
+            }
+        }
+        let m = self.installer.manifest().await.map_err(|e| e.to_string())?;
+        *cache = Some((Instant::now(), m.clone()));
+        Ok(m)
+    }
+
+    pub fn push_logs(&self, id: &str, lines: &[LogLine]) {
+        let mut logs = self.logs.lock().unwrap();
+        let buf = logs.entry(id.to_string()).or_default();
+        for l in lines {
+            if buf.len() == LOG_CAPACITY {
+                buf.pop_front();
+            }
+            buf.push_back(l.clone());
+        }
+    }
+}

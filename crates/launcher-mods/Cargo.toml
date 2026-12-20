@@ -1,0 +1,22 @@
+[package]
+name = "launcher-mods"
+description = "Instance content: installed mods and packs, install plans with dependencies, updates"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+launcher-download.workspace = true
+launcher-providers.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+sha1.workspace = true
+hex.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true

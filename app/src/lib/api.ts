@@ -1,0 +1,343 @@
+// Typed wrappers around the Rust commands (app/src-tauri/src/commands.rs).
+import { invoke } from "@tauri-apps/api/core";
+
+export type Loader = { type: "vanilla" | LoaderKind; version?: string };
+export type LoaderKind = "fabric" | "quilt" | "forge" | "neoforge";
+export interface LoaderVersion {
+  version: string;
+  stable: boolean;
+  recommended: boolean;
+}
+
+export interface InstanceSummary {
+  id: string;
+  name: string;
+  game_version: string;
+  loader: string;
+  category: string | null;
+  favorite: boolean;
+  icon: string | null;
+  created_at: number;
+  last_played: number | null;
+  play_time_secs: number;
+  mod_count: number;
+}
+
+export interface InstanceConfig {
+  id: string;
+  name: string;
+  game_version: string;
+  loader: Loader;
+  icon: string | null;
+  category: string | null;
+  favorite: boolean;
+  java: { path: string | null; min_memory_mb: number | null; max_memory_mb: number | null; jvm_args: string[] };
+  resolution: [number, number] | null;
+  created_at: number;
+  last_played: number | null;
+  play_time_secs: number;
+  notes: string;
+}
+
+export interface InstanceDetails {
+  config: InstanceConfig;
+  dir: string;
+  game_dir: string;
+  mod_count: number;
+  running: boolean;
+  busy: boolean;
+}
+
+export type SortBy = "name" | "last_played" | "created" | "version";
+export interface ListQuery {
+  search?: string;
+  favorites_only?: boolean;
+  category?: string | null;
+  sort?: SortBy;
+}
+
+export interface InstancePatch {
+  name?: string;
+  favorite?: boolean;
+  /** "" clears */
+  category?: string;
+  /** "" clears */
+  icon?: string;
+  notes?: string;
+  /** "" clears */
+  java_path?: string;
+  /** 0 clears */
+  min_memory_mb?: number;
+  /** 0 clears */
+  max_memory_mb?: number;
+  jvm_args?: string;
+  /** [0,0] clears */
+  resolution?: [number, number];
+}
+
+export interface VersionView {
+  id: string;
+  kind: "release" | "snapshot" | "beta" | "alpha" | "other";
+  release_time: string;
+}
+
+export interface TaskView {
+  id: number;
+  title: string;
+  instance_id: string | null;
+  state: "running" | "done" | "failed";
+  error: string | null;
+  total_files: number;
+  finished_files: number;
+  downloaded_files: number;
+  failed_files: number;
+  bytes: number;
+  expected_bytes: number;
+  speed_bps: number;
+  elapsed_ms: number;
+}
+
+export interface Account {
+  id: string;
+  name: string;
+  client_id: string;
+  mc_token_expires_at: number;
+  owns_game_entitlement: boolean;
+  added_at: number;
+}
+
+export interface AccountsView {
+  accounts: Account[];
+  default_id: string | null;
+  offline_allowed: boolean;
+}
+
+export interface DeviceCode {
+  user_code: string;
+  verification_uri: string;
+  message: string;
+  expires_in: number;
+}
+
+export interface Settings {
+  max_concurrent_downloads: number;
+  default_max_memory_mb: number;
+  msa_client_id: string;
+  offline_name: string;
+  show_snapshots: boolean;
+  library_view: "grid" | "list";
+  background: string;
+  background_opacity: number;
+  background_blur: number;
+}
+
+export interface JavaView {
+  path: string;
+  version: string;
+  major: number;
+  arch: string;
+  vendor: string;
+  managed: boolean;
+}
+
+export interface AppInfo {
+  version: string;
+  data_dir: string;
+  ready_ms: number | null;
+  dev_offline: boolean;
+}
+
+export type GameState =
+  | { id: string; state: "preparing" }
+  | { id: string; state: "running"; pid: number | null }
+  | { id: string; state: "exited"; code: number | null; crashed: boolean; log_path: string | null }
+  | { id: string; state: "failed"; error: string };
+
+export interface LogLine {
+  level: "debug" | "info" | "warn" | "error" | "plain";
+  text: string;
+}
+
+export type LaunchAs = "default" | { account: string } | { offline: string };
+
+// ---- content (Modrinth / CurseForge) ----------------------------------------
+export type Provider = "modrinth" | "curseforge";
+export type ContentKind = "mod" | "resourcepack" | "shaderpack";
+export type ContentSort = "relevance" | "downloads" | "updated" | "newest";
+export interface SearchQuery {
+  text: string;
+  kind: ContentKind;
+  game_version?: string | null;
+  loader?: string | null;
+  sort: ContentSort;
+  offset: number;
+  limit: number;
+}
+export interface SearchHit {
+  provider: Provider;
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  author: string;
+  icon_url: string | null;
+  downloads: number;
+  updated: string;
+  categories: string[];
+  kind: ContentKind;
+}
+export interface SearchPage {
+  hits: SearchHit[];
+  offset: number;
+  total: number;
+}
+export interface Project {
+  provider: Provider;
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  body: string;
+  author: string;
+  icon_url: string | null;
+  downloads: number;
+  categories: string[];
+  kind: ContentKind;
+  page_url: string;
+  source_url: string | null;
+  issues_url: string | null;
+  license: string | null;
+  game_versions: string[];
+  loaders: string[];
+}
+export interface VersionFile {
+  url: string | null;
+  filename: string;
+  size: number;
+  sha1: string | null;
+  primary: boolean;
+}
+export interface ProjectVersion {
+  provider: Provider;
+  project_id: string;
+  id: string;
+  name: string;
+  version_number: string;
+  channel: "release" | "beta" | "alpha";
+  game_versions: string[];
+  loaders: string[];
+  published: string;
+  files: VersionFile[];
+  page_url: string;
+}
+export interface ContentSource {
+  provider: Provider;
+  project_id: string;
+  version_id: string;
+  version_number: string;
+  title: string;
+  icon_url: string | null;
+}
+export interface InstalledItem {
+  kind: ContentKind;
+  filename: string;
+  enabled: boolean;
+  size: number;
+  sha1: string;
+  title: string;
+  version: string;
+  mod_id: string | null;
+  icon_url: string | null;
+  source: ContentSource | null;
+  warnings: string[];
+}
+export interface PlannedFile {
+  kind: ContentKind;
+  provider: Provider;
+  project_id: string;
+  title: string;
+  icon_url: string | null;
+  version: ProjectVersion;
+  file: VersionFile;
+  replaces: string | null;
+  required_by: string | null;
+}
+export type Conflict =
+  | { type: "missing"; title: string; required_by: string | null }
+  | { type: "incompatible"; title: string; with: string }
+  | { type: "manual_download"; title: string; filename: string; page_url: string; sha1: string | null };
+export interface InstallPlan {
+  files: PlannedFile[];
+  already_installed: string[];
+  conflicts: Conflict[];
+}
+export interface ContentUpdate {
+  kind: ContentKind;
+  filename: string;
+  title: string;
+  provider: Provider;
+  project_id: string;
+  current: string;
+  latest: ProjectVersion;
+}
+
+export const api = {
+  appReady: () => invoke<AppInfo>("app_ready"),
+  appInfo: () => invoke<AppInfo>("app_info"),
+  listInstances: (query: ListQuery) => invoke<InstanceSummary[]>("list_instances", { query }),
+  categories: () => invoke<string[]>("categories"),
+  syncInstances: () => invoke<void>("sync_instances"),
+  getInstance: (id: string) => invoke<InstanceDetails>("get_instance", { id }),
+  createInstance: (name: string, version: string, loader: Loader) => invoke<string>("create_instance", { name, version, loader }),
+  loaderVersions: (loader: LoaderKind, game: string) => invoke<LoaderVersion[]>("loader_versions", { loader, game }),
+  updateInstance: (id: string, patch: InstancePatch) => invoke<InstanceConfig>("update_instance", { id, patch }),
+  cloneInstance: (id: string, name: string) => invoke<string>("clone_instance", { id, name }),
+  deleteInstance: (id: string) => invoke<string>("delete_instance", { id }),
+  openInstanceFolder: (id: string) => invoke<void>("open_instance_folder", { id }),
+  setInstanceIcon: (id: string, path: string) => invoke<void>("set_instance_icon", { id, path }),
+  instanceIcon: (id: string) => invoke<string | null>("instance_icon", { id }),
+  listVersions: (snapshots: boolean) => invoke<VersionView[]>("list_versions", { snapshots }),
+  launch: (id: string, launchAs?: LaunchAs) => invoke<void>("launch_instance", { id, launchAs }),
+  stop: (id: string) => invoke<boolean>("stop_instance", { id }),
+  runningInstances: () => invoke<string[]>("running_instances"),
+  gameLog: (id: string) => invoke<LogLine[]>("game_log", { id }),
+  repair: (id: string) => invoke<void>("repair_instance", { id }),
+  tasks: () => invoke<TaskView[]>("tasks_snapshot"),
+  clearFinishedTasks: () => invoke<void>("clear_finished_tasks"),
+  accounts: () => invoke<AccountsView>("accounts_list"),
+  loginStart: () => invoke<DeviceCode>("account_login_start"),
+  openUrl: (url: string) => invoke<void>("open_url", { url }),
+  removeAccount: (id: string) => invoke<void>("account_remove", { id }),
+  setDefaultAccount: (id: string) => invoke<void>("account_set_default", { id }),
+  getSettings: () => invoke<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
+  setBackground: (path: string) => invoke<Settings>("set_background", { path }),
+  clearBackground: () => invoke<Settings>("clear_background"),
+  backgroundSrc: () => invoke<string | null>("background_src"),
+  javaList: () => invoke<JavaView[]>("java_list"),
+  curseforgeStatus: () => invoke<{ has_key: boolean; from_env: boolean }>("curseforge_status"),
+  setCurseforgeKey: (key: string) => invoke<void>("set_curseforge_key", { key }),
+  contentSearch: (provider: Provider, query: SearchQuery) => invoke<SearchPage>("content_search", { provider, query }),
+  contentProject: (provider: Provider, id: string) => invoke<Project>("content_project", { provider, id }),
+  contentVersions: (provider: Provider, id: string, kind: ContentKind, instanceId: string | null) =>
+    invoke<ProjectVersion[]>("content_versions", { provider, id, kind, instanceId }),
+  contentList: (instanceId: string) => invoke<InstalledItem[]>("content_list", { instanceId }),
+  contentPlan: (instanceId: string, provider: Provider, kind: ContentKind, project: string, version: string | null) =>
+    invoke<InstallPlan>("content_plan", { instanceId, provider, kind, project, version }),
+  contentInstall: (instanceId: string, provider: Provider, kind: ContentKind, project: string, version: string | null) =>
+    invoke<string[]>("content_install", { instanceId, provider, kind, project, version }),
+  contentSetEnabled: (instanceId: string, kind: ContentKind, filename: string, enabled: boolean) =>
+    invoke<void>("content_set_enabled", { instanceId, kind, filename, enabled }),
+  contentRemove: (instanceId: string, kind: ContentKind, filename: string) => invoke<void>("content_remove", { instanceId, kind, filename }),
+  contentUpdates: (instanceId: string) => invoke<ContentUpdate[]>("content_updates", { instanceId }),
+  contentApplyUpdates: (instanceId: string, filenames: string[]) => invoke<string[]>("content_apply_updates", { instanceId, filenames }),
+  contentAddFiles: (instanceId: string, kind: ContentKind, paths: string[]) => invoke<number>("content_add_files", { instanceId, kind, paths }),
+  openContentFolder: (instanceId: string, kind: ContentKind) => invoke<void>("open_content_folder", { instanceId, kind }),
+};
+
+/** Error text from a rejected command. */
+export function errorText(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (e instanceof Error) return e.message;
+  return JSON.stringify(e);
+}

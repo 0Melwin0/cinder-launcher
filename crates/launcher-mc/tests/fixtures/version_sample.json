@@ -1,0 +1,82 @@
+{
+  "id": "sample",
+  "type": "release",
+  "mainClass": "net.minecraft.client.main.Main",
+  "javaVersion": { "component": "java-runtime-delta", "majorVersion": 21 },
+  "assets": "17",
+  "assetIndex": {
+    "id": "17",
+    "sha1": "0000000000000000000000000000000000000001",
+    "size": 100,
+    "totalSize": 1000,
+    "url": "https://piston-meta.mojang.com/v1/packages/0000000000000000000000000000000000000001/17.json"
+  },
+  "downloads": {
+    "client": {
+      "sha1": "0000000000000000000000000000000000000002",
+      "size": 200,
+      "url": "https://piston-data.mojang.com/v1/objects/0000000000000000000000000000000000000002/client.jar"
+    }
+  },
+  "arguments": {
+    "game": [
+      "--username", "${auth_player_name}",
+      { "rules": [{ "action": "allow", "features": { "is_demo_user": true } }], "value": "--demo" },
+      { "rules": [{ "action": "allow", "features": { "has_custom_resolution": true } }], "value": ["--width", "${resolution_width}"] }
+    ],
+    "jvm": [
+      { "rules": [{ "action": "allow", "os": { "name": "osx" } }], "value": ["-XstartOnFirstThread"] },
+      "-Djava.library.path=${natives_directory}",
+      "-cp", "${classpath}"
+    ]
+  },
+  "libraries": [
+    {
+      "name": "com.mojang:brigadier:1.3.10",
+      "downloads": { "artifact": {
+        "path": "com/mojang/brigadier/1.3.10/brigadier-1.3.10.jar",
+        "sha1": "d15b53a14cf20fdcaa98f731af5dda654452c010",
+        "size": 77392,
+        "url": "https://libraries.minecraft.net/com/mojang/brigadier/1.3.10/brigadier-1.3.10.jar"
+      } }
+    },
+    {
+      "name": "org.lwjgl:lwjgl:3.3.3:natives-windows",
+      "downloads": { "artifact": {
+        "path": "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar",
+        "sha1": "0000000000000000000000000000000000000003",
+        "size": 1,
+        "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar"
+      } },
+      "rules": [{ "action": "allow", "os": { "name": "windows" } }]
+    },
+    {
+      "name": "org.lwjgl:lwjgl:3.3.3:natives-macos-arm64",
+      "downloads": { "artifact": {
+        "path": "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-macos-arm64.jar",
+        "sha1": "0000000000000000000000000000000000000004",
+        "size": 1,
+        "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-macos-arm64.jar"
+      } },
+      "rules": [{ "action": "allow", "os": { "name": "osx" } }]
+    },
+    {
+      "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.4-nightly-20150209",
+      "downloads": { "classifiers": {
+        "natives-windows": {
+          "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.4-nightly-20150209/lwjgl-platform-2.9.4-nightly-20150209-natives-windows.jar",
+          "sha1": "0000000000000000000000000000000000000005",
+          "size": 1,
+          "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/lwjgl-platform/2.9.4-nightly-20150209/lwjgl-platform-2.9.4-nightly-20150209-natives-windows.jar"
+        }
+      } },
+      "natives": { "windows": "natives-windows" },
+      "extract": { "exclude": ["META-INF/"] },
+      "rules": [{ "action": "allow" }, { "action": "disallow", "os": { "name": "osx" } }]
+    },
+    {
+      "name": "net.fabricmc:fabric-loader:0.16.9",
+      "url": "https://maven.fabricmc.net/"
+    }
+  ]
+}

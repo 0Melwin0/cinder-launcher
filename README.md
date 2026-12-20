@@ -1,0 +1,125 @@
+<p align="center">
+  <img src="docs/art/banner.png" alt="Cinder Launcher" width="100%" />
+</p>
+
+<p align="center">
+  <b>A fast, small Minecraft launcher.</b><br/>
+  Instances like Prism, mods and modpacks like CurseForge, a library like Steam,
+  in a 17 MB app that opens in half a second.
+</p>
+
+---
+
+<p align="center">
+  <img src="docs/art/screenshot-discover.png" alt="Discover: mods from Modrinth filtered to the chosen instance" width="49%" />
+  <img src="docs/art/screenshot-home.png" alt="Home: the last played instance, ready to play" width="49%" />
+</p>
+
+## What it is
+
+Cinder Launcher is a desktop launcher for Minecraft: Java Edition, written in Rust with a
+Tauri + Svelte interface. It does what the big launchers do, without running a web
+browser in the background:
+
+- **Instances.** Any release or snapshot, each in its own folder with
+  its own mods, worlds and settings. Search, sort, favourite, copy and repair them.
+  500 instances list in 0.16 ms.
+- **Mod loaders.** Fabric, Quilt, Forge and NeoForge install in one click. Old Forge
+  installers like the one for 1.8.9 work too.
+- **Mods, resource packs and shaders.** Search Modrinth and CurseForge from the Discover
+  page, filtered to the instance you picked. Install with every required dependency.
+  Update everything with one button, including jars you added by hand.
+- **Speed.** A 589 MB game installs at line rate (22.6 s on a 26 MiB/s connection).
+  Checking every file takes 0.34 s. Repairing touches only the broken files.
+- **Small and honest.** About 42 MB of memory and a 17 MB program. Mod files stay plain
+  files in plain folders, and nothing is hidden in a database.
+- **Microsoft accounts.** Sign-in is built in, with tokens kept in the system keyring and
+  never written to a file. It needs an Azure app ID approved by Mojang before it works
+  for real; see [docs/AUTH_SETUP.md](docs/AUTH_SETUP.md).
+
+The name, the mark and the colours are explained in [docs/BRAND.md](docs/BRAND.md).
+For design decisions and API research see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+and for what is done and what's next see [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Building
+
+You need Rust (stable), Node.js 20+ and, on Windows, the WebView2 runtime (built into
+Windows 11).
+
+```powershell
+cd app
+npm install
+npx tauri dev                      # run the app with hot reload
+npx tauri build --no-bundle        # release build: target\release\launcher-app.exe
+```
+
+Everything also works from the command line (`launcher-cli`, run as `cinder`):
+
+```powershell
+cargo run --release -p launcher-cli -- --help
+```
+
+## Progress
+
+M0 (foundation) and M1 (launching vanilla) are done: download engine, version
+install/verify/repair, Java runtimes, and launching any vanilla version. Microsoft
+sign-in (M2) is implemented and tested against mock servers; signing in for real needs
+an approved Azure app ID (see [docs/AUTH_SETUP.md](docs/AUTH_SETUP.md)). Until then the
+CLI launches in offline mode for development.
+
+M3 adds instances and the desktop app.
+The UI is in `app/src`, the Tauri commands in `app/src-tauri`. Settings → Background
+imports a video, GIF or image to show behind the launcher, with sliders for how visible
+and how blurred it is.
+
+M4 adds mod loaders: Fabric, Quilt, Forge and NeoForge, chosen when creating an instance
+or from the CLI:
+
+```powershell
+cargo run --release -p launcher-cli -- --data .launcher-data loaders neoforge 26.4.1
+cargo run --release -p launcher-cli -- --data .launcher-data launch 26.4.1 --loader fabric --offline Dev
+```
+
+M5 adds content: Discover searches Modrinth (and CurseForge, with your own API key) for
+mods, resource packs and shaders that fit the chosen instance, and installs them with
+their required dependencies. Each instance has a Content tab to enable, disable, remove
+and update what's installed:
+
+```powershell
+cargo run --release -p launcher-cli -- mods search sodium --game 26.4.1 --loader fabric
+cargo run --release -p launcher-cli -- mods add iris --game-dir <instance>\minecraft --game 26.4.1 --loader fabric
+cargo run --release -p launcher-cli -- mods update --game-dir <instance>\minecraft --game 26.4.1 --loader fabric --apply
+```
+
+```powershell
+cargo test --workspace
+cargo run --release -p launcher-cli -- --data .launcher-data versions
+cargo run --release -p launcher-cli -- --data .launcher-data install latest-release
+cargo run --release -p launcher-cli -- --data .launcher-data java list
+cargo run --release -p launcher-cli -- --data .launcher-data launch latest-release --offline DevPlayer
+```
+
+## Measured (2026-12-20, Windows 11, release build, 32 connections)
+
+| Scenario (Minecraft 26.4.1: 75 libraries, 5,404 assets, 589 MiB) | Time |
+|---|---|
+| Fresh install | 22.6 s (≈26 MiB/s, line-rate bound) |
+| Repair: 1 corrupted asset + 1 deleted client jar | 1.8 s, only the 2 files re-fetched |
+| Full SHA-1 re-verify, nothing to do | 0.34 s |
+| Size-only re-verify (`--fast-verify`) | 0.12 s |
+| Launch preparation, everything installed (verify + Java check + natives + args) | 0.33–0.39 s |
+| 26.4.1 from process start to fully loaded (sound engine, atlases) | ≈8 s (the game itself) |
+| Java discovery | 0.18 s |
+| Desktop app: process start to window shown (release) | 0.53–0.87 s, ≈42 MB memory, 17 MB exe |
+| 500 instances: cold index open + list / search | 41 ms / 0.16 ms |
+| Loader first install (26.4.1): Fabric / Quilt / NeoForge / Forge | 0.3 s / 0.3 s / 3.3 s / 14 s |
+| Loader on later launches (already installed) | 0.1 s |
+| Install Iris + Sodium (dependency) from Modrinth, search to files on disk | 0.96 s |
+
+## Licence
+
+Cinder Launcher is available under either the [MIT](LICENSE-MIT) or the
+[Apache 2.0](LICENSE-APACHE) licence, at your choice.
+
+Cinder Launcher is not an official Minecraft product and is not approved by or
+associated with Mojang or Microsoft.

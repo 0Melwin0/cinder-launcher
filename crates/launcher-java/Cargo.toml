@@ -1,0 +1,18 @@
+[package]
+name = "launcher-java"
+description = "Java runtime discovery, probing and Mojang-managed runtime installation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+launcher-download.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["process"] }
+futures.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["process", "test-util"] }

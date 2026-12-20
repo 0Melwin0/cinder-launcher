@@ -1,0 +1,30 @@
+[package]
+name = "launcher-app"
+description = "Desktop app: Tauri shell over the launcher core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+launcher-download.workspace = true
+launcher-mc.workspace = true
+launcher-java.workspace = true
+launcher-launch.workspace = true
+launcher-auth.workspace = true
+launcher-instance.workspace = true
+launcher-loaders.workspace = true
+launcher-mods.workspace = true
+launcher-providers.workspace = true
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["process"] }
+reqwest.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+base64 = "0.22"

@@ -1,0 +1,21 @@
+[package]
+name = "launcher-loaders"
+description = "Fabric, Quilt, Forge and NeoForge: version lists and installation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+launcher-download.workspace = true
+launcher-mc.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["process"] }
+tracing.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true

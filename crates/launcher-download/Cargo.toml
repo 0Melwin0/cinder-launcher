@@ -1,0 +1,23 @@
+[package]
+name = "launcher-download"
+description = "Concurrent, verified, resumable download engine with a content-addressed store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tokio.workspace = true
+reqwest.workspace = true
+futures.workspace = true
+thiserror.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+sha1.workspace = true
+hex.workspace = true

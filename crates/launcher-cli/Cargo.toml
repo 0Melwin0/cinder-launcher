@@ -1,0 +1,26 @@
+[package]
+name = "launcher-cli"
+description = "Headless driver for validating and benchmarking the launcher core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "launcher-cli"
+path = "src/main.rs"
+
+[dependencies]
+launcher-download.workspace = true
+launcher-mc.workspace = true
+launcher-java.workspace = true
+launcher-launch.workspace = true
+launcher-auth.workspace = true
+launcher-loaders.workspace = true
+launcher-mods.workspace = true
+launcher-providers.workspace = true
+reqwest.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+anyhow.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
