@@ -113,7 +113,7 @@
   .icon {
     width: 36px;
     height: 36px;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     display: grid;
     place-items: center;
     background: var(--accent-soft);

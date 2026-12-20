@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Main window: core events and the file picker for instance icons",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": ["core:default", "core:webview:allow-set-webview-zoom", "dialog:allow-open"]
 }

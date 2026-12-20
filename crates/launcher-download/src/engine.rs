@@ -9,8 +9,9 @@ use futures::StreamExt;
 use reqwest::{header, StatusCode};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{Mutex, Semaphore};
 
@@ -87,6 +88,40 @@ struct Inner {
     path_locks: StdMutex<HashMap<PathBuf, Weak<Mutex<()>>>>,
     /// Lifetime totals for bandwidth monitoring.
     global: Progress,
+    /// Shared speed limit across all transfers.
+    limiter: RateLimiter,
+}
+
+/// Token bucket shared by every transfer; 0 bytes/s means unlimited.
+/// Up to one second's worth of data may burst.
+struct RateLimiter {
+    bytes_per_sec: AtomicU64,
+    bucket: StdMutex<(Instant, f64)>,
+}
+
+impl RateLimiter {
+    fn new() -> Self {
+        Self { bytes_per_sec: AtomicU64::new(0), bucket: StdMutex::new((Instant::now(), 0.0)) }
+    }
+
+    /// How long to pause after receiving `n` bytes.
+    fn take(&self, n: u64) -> Duration {
+        let limit = self.bytes_per_sec.load(Ordering::Relaxed);
+        if limit == 0 {
+            return Duration::ZERO;
+        }
+        let limit = limit as f64;
+        let mut b = self.bucket.lock().unwrap();
+        let now = Instant::now();
+        b.1 = (b.1 + now.duration_since(b.0).as_secs_f64() * limit).min(limit);
+        b.0 = now;
+        b.1 -= n as f64;
+        if b.1 < 0.0 {
+            Duration::from_secs_f64(-b.1 / limit)
+        } else {
+            Duration::ZERO
+        }
+    }
 }
 
 enum AttemptError {
@@ -118,8 +153,22 @@ impl Engine {
                 cfg,
                 path_locks: StdMutex::new(HashMap::new()),
                 global: Progress::new(),
+                limiter: RateLimiter::new(),
             }),
         }
+    }
+
+    /// Limit total download speed (bytes per second; 0 = unlimited). Takes
+    /// effect immediately, also for transfers already running.
+    pub fn set_speed_limit(&self, bytes_per_sec: u64) {
+        let old = self.inner.limiter.bytes_per_sec.swap(bytes_per_sec, Ordering::Relaxed);
+        if old != bytes_per_sec {
+            *self.inner.limiter.bucket.lock().unwrap() = (Instant::now(), 0.0);
+        }
+    }
+
+    pub fn speed_limit(&self) -> u64 {
+        self.inner.limiter.bytes_per_sec.load(Ordering::Relaxed)
     }
 
     /// The shared HTTP client, for API calls that are not file downloads.
@@ -368,6 +417,10 @@ impl Inner {
             written += chunk.len() as u64;
             progress.add_bytes(chunk.len() as u64);
             self.global.add_bytes(chunk.len() as u64);
+            let pause = self.limiter.take(chunk.len() as u64);
+            if !pause.is_zero() {
+                tokio::time::sleep(pause).await;
+            }
         }
         buf.flush().await.map_err(io)?;
         drop(buf);

@@ -105,7 +105,9 @@ export async function init() {
   await listen("tasks-changed", () => kickTasks());
   await listen<GameState>("game-state", (e) => {
     const s = e.payload;
+    const wasRunning = app.games[s.id]?.state === "running";
     app.games[s.id] = s;
+    if (s.state === "running" && !wasRunning && app.settings?.open_logs_on_launch) go({ name: "instance", id: s.id, tab: "logs" });
     const name = app.recent.find((i) => i.id === s.id)?.name ?? "Game";
     if (s.state === "failed") toast(`${name}: ${s.error}`, "error", 9000);
     if (s.state === "exited" && s.crashed) toast(`${name} crashed (exit code ${s.code}). Check the Logs tab.`, "error", 9000);

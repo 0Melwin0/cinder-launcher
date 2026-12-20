@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { open } from "@tauri-apps/plugin-dialog";
-  import InstanceIcon, { palettes } from "../components/InstanceIcon.svelte";
+  import InstanceIcon, { glyphs, palettes, parseIcon } from "../components/InstanceIcon.svelte";
   import PlayButton from "../components/PlayButton.svelte";
   import Icon from "../components/Icon.svelte";
   import Modal from "../components/Modal.svelte";
@@ -16,9 +16,26 @@
   let inst = $state<InstanceDetails | null>(null);
   let error = $state<string | null>(null);
   let current = $state(untrack(() => tab));
+  // A new route to this same page (e.g. "open logs on launch") switches the tab.
+  $effect(() => {
+    void app.route;
+    const t = tab;
+    untrack(() => (current = t));
+  });
 
   // Settings form (strings so empty = default).
-  let form = $state({ name: "", category: "", maxMem: "", minMem: "", javaPath: "", jvmArgs: "", width: "", height: "", notes: "" });
+  // Launch overrides: `use` = follow the global setting.
+  type Hook = { use: boolean; value: string };
+  const hook = (v: string | null): Hook => ({ use: v === null, value: v ?? "" });
+  const hooks = [
+    { key: "pre", label: "Pre-launch command", global: "pre_launch" },
+    { key: "wrapper", label: "Wrapper command", global: "wrapper" },
+    { key: "post", label: "Post-exit command", global: "post_exit" },
+  ] as const;
+  let form = $state({
+    name: "", category: "", maxMem: "", minMem: "", javaPath: "", jvmArgs: "", width: "", height: "", notes: "",
+    pre: hook(null), post: hook(null), wrapper: hook(null), env: "", fullscreen: "default" as "default" | "on" | "off",
+  });
   let dirty = $state(false);
 
   async function load() {
@@ -43,6 +60,11 @@
       width: c.resolution?.[0]?.toString() ?? "",
       height: c.resolution?.[1]?.toString() ?? "",
       notes: c.notes,
+      pre: hook(c.launch?.pre_launch ?? null),
+      post: hook(c.launch?.post_exit ?? null),
+      wrapper: hook(c.launch?.wrapper ?? null),
+      env: c.launch?.env ?? "",
+      fullscreen: c.launch?.fullscreen == null ? "default" : c.launch.fullscreen ? "on" : "off",
     };
     dirty = false;
   }
@@ -70,6 +92,13 @@
         jvm_args: form.jvmArgs,
         resolution: [num(form.width), num(form.height)],
         notes: form.notes,
+        launch: {
+          pre_launch: form.pre.use ? null : form.pre.value,
+          post_exit: form.post.use ? null : form.post.value,
+          wrapper: form.wrapper.use ? null : form.wrapper.value,
+          env: form.env.trim() ? form.env : null,
+          fullscreen: form.fullscreen === "default" ? null : form.fullscreen === "on",
+        },
       });
       dirty = false;
       toast("Settings saved", "success", 2500);
@@ -78,8 +107,20 @@
     }
   }
 
-  async function setColor(key: string) {
-    await api.updateInstance(id, { icon: key ? `color:${key}` : "" });
+  const iconParts = $derived(parseIcon(inst?.config.icon));
+  async function setIcon(icon: string) {
+    try {
+      await api.updateInstance(id, { icon });
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+  function pickPalette(p: string) {
+    setIcon(iconParts.glyph ? `glyph:${iconParts.glyph}:${p}` : `color:${p}`);
+  }
+  function pickGlyph(g: string | null) {
+    const p = iconParts.palette ?? Object.keys(palettes)[0];
+    setIcon(g ? `glyph:${g}:${p}` : `color:${p}`);
   }
   async function chooseImage() {
     const path = await open({ multiple: false, filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }] });
@@ -214,12 +255,22 @@
           </div>
           <div class="field">
             <span>Icon</span>
-            <div class="swatches">
-              {#each Object.entries(palettes) as [key, [a, b]]}
-                <button style="background:linear-gradient(145deg,{a},{b})" class={["swatch", { sel: inst.config.icon === `color:${key}` }]} onclick={() => setColor(key)} aria-label={key}></button>
-              {/each}
-              <button class="chip" onclick={() => setColor("")}>Auto</button>
-              <button class="chip" onclick={chooseImage}>Choose image…</button>
+            <div class="iconpick">
+              <div class="swatches">
+                {#each Object.entries(palettes) as [key, [a, b]]}
+                  <button style="background:linear-gradient(145deg,{a},{b})" class={["swatch", { sel: iconParts.palette === key }]} onclick={() => pickPalette(key)} aria-label={key} title={key}></button>
+                {/each}
+              </div>
+              <div class="glyphs">
+                <button class={["glyph", "letters", { sel: !iconParts.glyph && !inst.config.icon?.startsWith("custom:") }]} onclick={() => pickGlyph(null)} title="Initials">Aa</button>
+                {#each glyphs as g}
+                  <button class={["glyph", { sel: iconParts.glyph === g }]} onclick={() => pickGlyph(g)} title={g} aria-label={g}><Icon name={g} size={18} /></button>
+                {/each}
+              </div>
+              <div class="iconbtns">
+                <button class="chip" onclick={chooseImage}><Icon name="folder" size={13} /> Choose image…</button>
+                <button class="chip" onclick={() => setIcon("")}>Reset</button>
+              </div>
             </div>
           </div>
           <label class="field"><span>Notes</span><textarea rows="3" bind:value={form.notes} oninput={() => (dirty = true)}></textarea></label>
@@ -231,7 +282,8 @@
             <label class="field"><span>Minimum memory (MB)</span><input type="number" min="0" step="256" bind:value={form.minMem} oninput={() => (dirty = true)} placeholder="JVM default" /></label>
           </div>
           <label class="field"><span>Java executable</span><input bind:value={form.javaPath} oninput={() => (dirty = true)} placeholder="Automatic (the runtime Mojang recommends for this version)" /></label>
-          <label class="field"><span>Extra JVM arguments</span><input bind:value={form.jvmArgs} oninput={() => (dirty = true)} placeholder="e.g. -XX:+UseZGC" /></label>
+          <label class="field"><span>Extra JVM arguments</span><input bind:value={form.jvmArgs} oninput={() => (dirty = true)} placeholder="e.g. -XX:+UseZGC" spellcheck="false" /></label>
+          {#if app.settings?.jvm_args}<p class="muted small">Added after the global arguments: <span class="mono">{app.settings.jvm_args}</span></p>{/if}
         </section>
         <section class="card pad">
           <h3>Window</h3>
@@ -239,6 +291,31 @@
             <label class="field"><span>Width</span><input type="number" min="0" bind:value={form.width} oninput={() => (dirty = true)} placeholder="Game default" /></label>
             <label class="field"><span>Height</span><input type="number" min="0" bind:value={form.height} oninput={() => (dirty = true)} placeholder="Game default" /></label>
           </div>
+          <label class="field"><span>Fullscreen</span>
+            <select bind:value={form.fullscreen} onchange={() => (dirty = true)}>
+              <option value="default">Use global setting ({app.settings?.fullscreen ? "on" : "off"})</option>
+              <option value="on">Always fullscreen</option>
+              <option value="off">Never fullscreen</option>
+            </select>
+          </label>
+        </section>
+        <section class="card pad">
+          <h3>Launch commands</h3>
+          {#each hooks as hk}
+            <div class="field">
+              <span class="hookhead">{hk.label}
+                <label class="check"><input type="checkbox" bind:checked={form[hk.key].use} onchange={() => (dirty = true)} /> Use global</label>
+              </span>
+              {#if form[hk.key].use}
+                <input disabled value={app.settings?.[hk.global] ?? ""} placeholder="None set in Settings" />
+              {:else}
+                <input bind:value={form[hk.key].value} oninput={() => (dirty = true)} spellcheck="false" placeholder="Empty: none for this instance" />
+              {/if}
+            </div>
+          {/each}
+          <label class="field"><span>Environment variables (added to the global ones)</span>
+            <textarea rows="2" bind:value={form.env} oninput={() => (dirty = true)} spellcheck="false" placeholder="KEY=value, one per line"></textarea>
+          </label>
         </section>
         <div class={["save-bar", { show: dirty }]}>
           <span>Unsaved changes</span>
@@ -282,6 +359,47 @@
   .back {
     margin-bottom: 14px;
   }
+  .iconpick {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .glyphs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .glyph {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+    background: var(--surface-0);
+  }
+  .glyph.letters {
+    font-weight: 700;
+    font-size: 13px;
+  }
+  .glyph.sel {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .iconbtns {
+    display: flex;
+    gap: 6px;
+  }
+  .hookhead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .hookhead .check {
+    font-weight: 400;
+  }
+  .mono {
+    font-family: var(--mono);
+  }
   .head {
     display: flex;
     align-items: center;
@@ -321,7 +439,7 @@
     align-items: center;
     gap: 8px;
     padding: 10px 14px;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     background: rgba(239, 68, 68, 0.1);
     border: 1px solid rgba(239, 68, 68, 0.35);
     font-size: 13px;
@@ -367,7 +485,7 @@
     font-size: 12px;
     background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: var(--radius);
   }
   .statlink:hover {
     border-color: var(--border-strong);
@@ -414,7 +532,7 @@
   .swatch {
     width: 28px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     border: 2px solid transparent;
     padding: 0;
   }
@@ -432,7 +550,7 @@
     padding: 10px 12px 10px 18px;
     background: var(--surface-2);
     border: 1px solid var(--border-strong);
-    border-radius: 14px;
+    border-radius: var(--radius);
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
     transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.1);
     z-index: 20;
@@ -452,7 +570,7 @@
     gap: 6px;
     padding: 0 10px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     background: var(--surface-1);
     color: var(--text-dim);
     width: 280px;
@@ -472,7 +590,7 @@
     overflow: auto;
     background: #0a0c10;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     padding: 10px 12px;
     font-family: var(--mono);
     font-size: 12px;

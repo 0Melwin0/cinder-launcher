@@ -53,6 +53,13 @@ impl Providers {
         }
     }
 
+    pub async fn categories(&self, provider: Provider, kind: ContentKind) -> Result<Vec<Category>, ProviderError> {
+        match provider {
+            Provider::Modrinth => self.modrinth.categories(kind).await,
+            Provider::CurseForge => self.curseforge.categories(kind).await,
+        }
+    }
+
     pub async fn project(&self, provider: Provider, id: &str) -> Result<Project, ProviderError> {
         match provider {
             Provider::Modrinth => self.modrinth.project(id).await,

@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Main window: core events and the file picker for instance icons","local":true,"windows":["main"],"permissions":["core:default","dialog:allow-open"]}}
+{"default":{"identifier":"default","description":"Main window: core events and the file picker for instance icons","local":true,"windows":["main"],"permissions":["core:default","core:webview:allow-set-webview-zoom","dialog:allow-open"]}}

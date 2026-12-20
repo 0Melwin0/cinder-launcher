@@ -37,11 +37,15 @@ impl Modrinth {
                 facets.push(accepted_loaders(l).into_iter().map(|l| format!("categories:{l}")).collect());
             }
         }
+        for c in q.categories.iter().filter(|c| !c.is_empty()).take(10) {
+            facets.push(vec![format!("categories:{c}")]);
+        }
         let index = match q.sort {
             SortBy::Relevance => "relevance",
             SortBy::Downloads => "downloads",
             SortBy::Updated => "updated",
             SortBy::Newest => "newest",
+            SortBy::Follows => "follows",
         };
         let limit = q.limit.clamp(1, 50);
         let path = format!(
@@ -65,6 +69,7 @@ impl Modrinth {
                     author: h.author,
                     icon_url: h.icon_url.filter(|u| !u.is_empty()),
                     downloads: h.downloads,
+                    follows: Some(h.follows),
                     updated: h.date_modified,
                     categories: h.display_categories.unwrap_or(h.categories),
                 })
@@ -155,6 +160,19 @@ impl Modrinth {
         Ok(m.into_iter().map(|(h, v)| (h.to_ascii_lowercase(), v.into_model())).collect())
     }
 
+    /// Filterable categories for a content kind (loaders are not categories).
+    pub async fn categories(&self, kind: ContentKind) -> Result<Vec<Category>, ProviderError> {
+        let list: Vec<RawCategoryTag> = self.get("/tag/category").await?;
+        let want = project_type(kind);
+        let mut out: Vec<Category> = list
+            .into_iter()
+            .filter(|c| c.project_type == want)
+            .map(|c| Category { group: title_case(&c.header), name: title_case(&c.name), id: c.name })
+            .collect();
+        out.sort_by(|a, b| (a.group != "Categories", &a.group, &a.name).cmp(&(b.group != "Categories", &b.group, &b.name)));
+        Ok(out)
+    }
+
     /// Title and icon for many projects at once.
     pub async fn projects_brief(&self, ids: &[String]) -> Result<Vec<(String, String, Option<String>)>, ProviderError> {
         if ids.is_empty() {
@@ -192,6 +210,25 @@ pub fn accepted_loaders(loader: &str) -> Vec<String> {
 }
 
 #[derive(Deserialize)]
+struct RawCategoryTag {
+    name: String,
+    project_type: String,
+    #[serde(default)]
+    header: String,
+}
+
+fn title_case(s: &str) -> String {
+    s.split(['-', '_', ' '])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut c = w.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[derive(Deserialize)]
 struct RawSearch {
     hits: Vec<RawHit>,
     offset: u32,
@@ -210,6 +247,8 @@ struct RawHit {
     icon_url: Option<String>,
     #[serde(default)]
     downloads: u64,
+    #[serde(default)]
+    follows: u64,
     #[serde(default)]
     date_modified: String,
     #[serde(default)]

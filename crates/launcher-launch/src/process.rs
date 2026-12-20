@@ -63,9 +63,17 @@ pub(crate) fn spawn(
     }
     let log_file = std::fs::File::create(log_path).map_err(|e| LaunchError::io(log_path, e))?;
 
-    let mut command = tokio::process::Command::new(&cmd.java);
+    let mut command = match cmd.wrapper.split_first() {
+        Some((program, rest)) => {
+            let mut c = tokio::process::Command::new(program);
+            c.args(rest).arg(&cmd.java);
+            c
+        }
+        None => tokio::process::Command::new(&cmd.java),
+    };
     command
         .args(&cmd.args)
+        .envs(cmd.env.iter().map(|(k, v)| (k, v)))
         .current_dir(&cmd.cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -73,7 +81,7 @@ pub(crate) fn spawn(
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console popping up
     let mut child = command.spawn().map_err(|e| LaunchError::Spawn {
-        java: cmd.java.clone(),
+        java: cmd.wrapper.first().map(PathBuf::from).unwrap_or_else(|| cmd.java.clone()),
         reason: e.to_string(),
     })?;
 
@@ -144,5 +152,34 @@ async fn read_lines<R: AsyncRead + Unpin>(r: R, tx: mpsc::UnboundedSender<Raw>, 
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::LaunchCommand;
+    use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn wrapper_and_env_reach_the_process() {
+        let dir = tempfile::tempdir().unwrap();
+        // The wrapper prints the variable, then the "java" path and its first argument.
+        #[cfg(windows)]
+        let wrapper = vec!["cmd".to_string(), "/C".into(), "echo".into(), "%CINDER_T%".into()];
+        #[cfg(not(windows))]
+        let wrapper = vec!["sh".to_string(), "-c".into(), "echo $CINDER_T $0 $1".into()];
+        let cmd = LaunchCommand {
+            java: PathBuf::from("fake-java"),
+            args: vec!["arg1".into()],
+            cwd: dir.path().to_path_buf(),
+            wrapper,
+            env: vec![("CINDER_T".into(), "from-env".into())],
+            secrets: vec![],
+        };
+        let log = dir.path().join("out.log");
+        let status = cmd.spawn(&log, None).unwrap().wait().await.unwrap();
+        assert!(status.success());
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert!(text.contains("from-env fake-java arg1"), "log was: {text:?}");
     }
 }

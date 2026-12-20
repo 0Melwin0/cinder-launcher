@@ -1,5 +1,19 @@
 <script lang="ts" module>
   import { api } from "../lib/api";
+  import Icon from "./Icon.svelte";
+
+  /** Glyphs an instance can use as its icon (names from Icon.svelte). */
+  export const glyphs = ["sword", "pickaxe", "cube", "tree", "leaf", "flame", "gem", "heart", "skull", "shield", "flask", "book", "globe", "mountain", "castle", "crown", "bolt", "moon", "fish", "gamepad", "rocket", "star"];
+
+  /** Icon value parts: `color:<palette>` (initials), `glyph:<name>:<palette>`, `custom:<file>`. */
+  export function parseIcon(icon: string | null | undefined): { glyph: string | null; palette: string | null } {
+    if (icon?.startsWith("glyph:")) {
+      const [, g, p] = icon.split(":");
+      return { glyph: g ?? null, palette: p ?? null };
+    }
+    if (icon?.startsWith("color:")) return { glyph: null, palette: icon.slice(6) };
+    return { glyph: null, palette: null };
+  }
 
   export const palettes: Record<string, [string, string]> = {
     emerald: ["#34d399", "#065f46"],
@@ -10,8 +24,14 @@
     slate: ["#94a3b8", "#1e293b"],
     lime: ["#a3e635", "#365314"],
     orange: ["#fb923c", "#7c2d12"],
+    ember: ["#ffb347", "#c2410c"],
+    ice: ["#a5f3fc", "#155e75"],
+    pink: ["#f9a8d4", "#9d174d"],
+    night: ["#64748b", "#0f172a"],
   };
   const keys = Object.keys(palettes);
+  // Automatic colours use the first eight only, so adding palettes never recolours existing instances.
+  const autoKeys = keys.slice(0, 8);
 
   // Custom icons are fetched once per (id, icon) pair.
   const cache = new Map<string, Promise<string | null>>();
@@ -31,10 +51,8 @@
 <script lang="ts">
   let { id, name, icon = null, size = 56 }: { id: string; name: string; icon?: string | null; size?: number } = $props();
 
-  const palette = $derived.by(() => {
-    if (icon?.startsWith("color:")) return palettes[icon.slice(6)] ?? palettes.slate;
-    return palettes[keys[hash(name) % keys.length]];
-  });
+  const parts = $derived(parseIcon(icon));
+  const palette = $derived((parts.palette && palettes[parts.palette]) || palettes[autoKeys[hash(name) % autoKeys.length]!]!);
   const letters = $derived(
     name
       .split(/\s+/)
@@ -61,6 +79,8 @@
 >
   {#if src}
     <img {src} alt="" />
+  {:else if parts.glyph}
+    <Icon name={parts.glyph} size={Math.round(size * 0.55)} />
   {:else}
     {letters}
   {/if}

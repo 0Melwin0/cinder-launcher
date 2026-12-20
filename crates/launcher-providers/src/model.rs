@@ -66,6 +66,18 @@ pub enum SortBy {
     Downloads,
     Updated,
     Newest,
+    /// Modrinth: most followed. CurseForge: top rated.
+    Follows,
+}
+
+/// A category to filter by, e.g. "Optimization" or "Adventure".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Category {
+    /// What the search API expects (Modrinth: the name; CurseForge: the id).
+    pub id: String,
+    pub name: String,
+    /// Group heading, e.g. "Categories", "Features", "Resolution".
+    pub group: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -78,6 +90,8 @@ pub struct SearchQuery {
     /// Only mods for this loader (ignored for packs).
     pub loader: Option<String>,
     pub sort: SortBy,
+    /// All of these categories (ids from [`Category::id`]).
+    pub categories: Vec<String>,
     pub offset: u32,
     /// Capped at 50 (both services' page limit).
     pub limit: u32,
@@ -93,6 +107,8 @@ pub struct SearchHit {
     pub author: String,
     pub icon_url: Option<String>,
     pub downloads: u64,
+    /// Modrinth followers (CurseForge has no public count: `None`).
+    pub follows: Option<u64>,
     pub updated: String,
     pub categories: Vec<String>,
     pub kind: ContentKind,

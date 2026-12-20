@@ -27,8 +27,17 @@ browser in the background:
 - **Mod loaders.** Fabric, Quilt, Forge and NeoForge install in one click. Old Forge
   installers like the one for 1.8.9 work too.
 - **Mods, resource packs and shaders.** Search Modrinth and CurseForge from the Discover
-  page, filtered to the instance you picked. Install with every required dependency.
+  page, filtered to the instance you picked and by category, sorted by downloads,
+  followers or rating. Install with every required dependency.
   Update everything with one button, including jars you added by hand.
+- **Yours to shape.** Pick any accent colour, a background tone (charcoal, graphite,
+  slate or black), corner roundness, interface size and spacing, or put a video behind
+  it all. Give instances an icon from a set of glyphs or your own image. Settings are
+  split into tabs and save as you change them.
+- **Launch the way you like.** Global Java and JVM arguments, pre-launch, wrapper and
+  post-exit commands, environment variables, fullscreen and window size, a download
+  speed limit, and what the launcher window does while you play. Each instance can
+  override any of them.
 - **Speed.** A 589 MB game installs at line rate (22.6 s on a 26 MiB/s connection).
   Checking every file takes 0.34 s. Repairing touches only the broken files.
 - **Small and honest.** About 42 MB of memory and a 17 MB program. Mod files stay plain
@@ -90,6 +99,10 @@ cargo run --release -p launcher-cli -- mods search sodium --game 26.4.1 --loader
 cargo run --release -p launcher-cli -- mods add iris --game-dir <instance>\minecraft --game 26.4.1 --loader fabric
 cargo run --release -p launcher-cli -- mods update --game-dir <instance>\minecraft --game 26.4.1 --loader fabric --apply
 ```
+
+After M5 came a round of customisation: themes, tabbed settings, instance glyph icons,
+Discover category filters, and launch options. Launch commands get the same `INST_*`
+variables as Prism Launcher, so existing scripts keep working.
 
 ```powershell
 cargo test --workspace

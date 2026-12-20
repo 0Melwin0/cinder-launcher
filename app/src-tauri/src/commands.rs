@@ -164,6 +164,8 @@ pub struct InstancePatch {
     max_memory_mb: Option<u32>,
     jvm_args: Option<String>,
     resolution: Option<(u32, u32)>,
+    /// Replaces all launch overrides at once.
+    launch: Option<launcher_instance::LaunchOverrides>,
 }
 
 fn non_empty(s: String) -> Option<String> {
@@ -202,10 +204,13 @@ pub async fn update_instance(app: AppHandle, state: S<'_>, id: String, patch: In
                     c.java.max_memory_mb = (v > 0).then_some(v);
                 }
                 if let Some(v) = patch.jvm_args {
-                    c.java.jvm_args = v.split_whitespace().map(str::to_string).collect();
+                    c.java.jvm_args = launcher_launch::split_command(&v);
                 }
                 if let Some(v) = patch.resolution {
                     c.resolution = (v.0 > 0 && v.1 > 0).then_some(v);
+                }
+                if let Some(v) = patch.launch {
+                    c.launch = v;
                 }
             })
             .map_err(|e| e.to_string())
@@ -239,6 +244,12 @@ pub async fn open_instance_folder(app: AppHandle, state: S<'_>, id: String) -> R
     let s = state.inner().clone();
     let inst = blocking(move || s.instances.get(&id).map_err(|e| e.to_string())).await?;
     app.opener().open_path(inst.game_dir().display().to_string(), None::<&str>)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_data_folder(app: AppHandle, state: S<'_>) -> Res<()> {
+    app.opener().open_path(state.layout.root().display().to_string(), None::<&str>)?;
     Ok(())
 }
 
@@ -500,6 +511,7 @@ pub fn get_settings(state: S<'_>) -> Settings {
 pub fn save_settings(state: S<'_>, settings: Settings) -> Res<Settings> {
     let settings = settings.sanitized();
     settings.save(&state.settings_path)?;
+    state.engine.set_speed_limit(settings.speed_limit_kbps as u64 * 1024);
     *state.settings.lock().unwrap() = settings.clone();
     Ok(settings)
 }

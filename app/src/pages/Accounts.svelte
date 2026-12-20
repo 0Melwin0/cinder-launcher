@@ -139,12 +139,12 @@
     padding: 12px 14px;
   }
   .acc.default {
-    border-color: rgba(255, 122, 51, 0.35);
+    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   }
   .face {
     width: 40px;
     height: 40px;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     display: grid;
     place-items: center;
     font-weight: 700;
@@ -196,7 +196,7 @@
     align-items: center;
     gap: 8px;
     padding: 10px 14px;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     background: rgba(239, 68, 68, 0.1);
     border: 1px solid rgba(239, 68, 68, 0.35);
     font-size: 13px;
@@ -218,7 +218,7 @@
     font-family: var(--mono);
     letter-spacing: 0.15em;
     font-weight: 700;
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: var(--surface-0);
     border: 1px dashed var(--border-strong);
     color: var(--text);

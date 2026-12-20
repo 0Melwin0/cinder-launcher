@@ -103,7 +103,7 @@
     gap: 22px;
     padding: 28px;
     border-radius: 20px;
-    background: linear-gradient(120deg, #2a160d, #161110 60%);
+    background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 16%, var(--surface-1)), var(--surface-1) 60%);
     border: 1px solid var(--border);
     cursor: pointer;
   }
@@ -112,7 +112,7 @@
     inset: -40% -10% auto auto;
     width: 420px;
     height: 420px;
-    background: radial-gradient(circle, rgba(255, 122, 51, 0.18), transparent 65%);
+    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 18%, transparent), transparent 65%);
     pointer-events: none;
   }
   .hero-text {
@@ -154,7 +154,7 @@
     align-items: center;
     gap: 12px;
     padding: 12px;
-    border-radius: 14px;
+    border-radius: var(--radius);
     background: var(--surface-1);
     border: 1px solid var(--border);
     color: var(--text);

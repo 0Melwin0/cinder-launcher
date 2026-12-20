@@ -44,6 +44,22 @@ pub struct JavaSettings {
     pub jvm_args: Vec<String>,
 }
 
+/// Per-instance launch settings. `None` means "use the global setting"; an
+/// empty string turns a global command off for this instance.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct LaunchOverrides {
+    /// Shell command run before the game starts; a non-zero exit cancels the launch.
+    pub pre_launch: Option<String>,
+    /// Shell command run after the game exits.
+    pub post_exit: Option<String>,
+    /// Program to run Java through, e.g. `prime-run` or `gamemoderun`.
+    pub wrapper: Option<String>,
+    /// Extra environment variables, `KEY=VALUE` per line.
+    pub env: Option<String>,
+    pub fullscreen: Option<bool>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InstanceConfig {
     #[serde(default = "format_version")]
@@ -64,6 +80,9 @@ pub struct InstanceConfig {
     pub java: JavaSettings,
     #[serde(default)]
     pub resolution: Option<(u32, u32)>,
+    /// Launch hooks and options; `None` fields use the launcher's defaults.
+    #[serde(default)]
+    pub launch: LaunchOverrides,
     /// Unix seconds.
     pub created_at: u64,
     #[serde(default)]

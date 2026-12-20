@@ -188,3 +188,19 @@ is shipped (their terms forbid it in public source), it's checked before saving 
 in the OS keyring, and files whose authors disallow third-party downloads are shown as a
 manual step with a link to the website, never fetched another way. Remote descriptions
 are reduced to plain text and never rendered as HTML.
+
+### ADR-13: Appearance is CSS variables; launch options layer global → instance
+
+Every colour, radius and surface in the interface comes from CSS variables set on
+`<html>` by `lib/theme.ts`, so a theme change is one function call and needs no reload.
+Accent tints use `color-mix()` instead of fixed RGBA values. Interface size uses the
+webview's zoom rather than a root font size, because component sizes are in pixels.
+
+Launch options are global settings with per-instance overrides. In an instance,
+`null` means "use the global value" and an empty string switches a global command off
+for that instance; environment variables merge, with the instance winning on a clash.
+Pre-launch and post-exit commands run through the system shell (`cmd /S /C` on Windows,
+`sh -c` elsewhere) in the game folder, with Prism-compatible `INST_*` variables, and their
+output goes into the instance log. A failing pre-launch command cancels the launch. The
+download speed limit is a token bucket shared by every transfer in the engine, so it
+holds across parallel downloads and changes take effect mid-transfer.

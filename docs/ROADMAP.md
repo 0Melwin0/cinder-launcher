@@ -67,6 +67,21 @@ Verified: live Modrinth installs (Iris pulling in Sodium, Fabric API, a shader p
 update of an outdated Fabric API found by hash, all from the CLI and the app. CurseForge
 is tested against a mock server only, because no key is built in.
 
+## M5.5 — Customisation ✅
+- [x] Tabbed settings that save as you change them
+- [x] Themes: accent colour (presets or any colour), background tone, roundness, interface size, density, reduced motion
+- [x] Instance icons: 22 glyphs on 12 colours, initials, or an image
+- [x] Discover: category filters for each provider and content type; sort by followers (Modrinth) or rating (CurseForge)
+- [x] Java: global Java (falls back to the managed runtime when too old), default minimum memory, global JVM arguments with a G1 preset
+- [x] Launching: pre-launch / wrapper / post-exit commands with `INST_*` variables, environment variables, fullscreen, default window size, minimise or hide the launcher while playing, jump to logs on start
+- [x] Per-instance overrides for every launch option
+- [x] Download speed limit shared by all transfers, applied immediately
+
+Verified in the app on scratch data (theme changes apply live and persist, category
+filtering against live Modrinth, glyph icons). A test runs a real process through a
+wrapper with an environment variable; a speed-limit test checks the limiter. Pre-launch
+and post-exit commands were not run in a full game launch.
+
 ## M6 — Modpacks
 - [ ] `.mrpack` import/export, CurseForge zip import/export
 - [ ] Modpack update with diff preview, config preservation

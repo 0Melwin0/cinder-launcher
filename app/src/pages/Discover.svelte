@@ -31,6 +31,18 @@
   let kind = $state<ContentKind>("mod");
   let text = $state("");
   let sort = $state<ContentSort>("relevance");
+  // Category filter: loaded per provider and kind.
+  let cats = $state<{ id: string; name: string; group: string }[]>([]);
+  let picked = $state<string[]>([]);
+  $effect(() => {
+    const p = provider, k = kind;
+    picked = [];
+    cats = [];
+    api.contentCategories(p, k).then((c) => { if (p === provider && k === kind) cats = c; }).catch(() => {});
+  });
+  function toggleCat(id: string) {
+    picked = picked.includes(id) ? picked.filter((c) => c !== id) : [...picked, id];
+  }
   let target = $state<string>(untrack(() => instanceId ?? app.recent.find((i) => i.loader !== "vanilla")?.id ?? ""));
   let hits = $state<SearchHit[]>([]);
   let total = $state(0);
@@ -63,6 +75,7 @@
         game_version: inst?.game_version ?? null,
         loader: inst && inst.loader !== "vanilla" ? inst.loader : null,
         sort,
+        categories: picked,
         offset: append ? hits.length : 0,
         limit: PAGE,
       });
@@ -78,7 +91,7 @@
   }
   $effect(() => {
     // Re-search when any filter changes; typing is debounced.
-    void [provider, kind, sort, target, cfKey];
+    void [provider, kind, sort, target, cfKey, picked];
     untrack(() => search());
   });
   function onInput() {
@@ -234,11 +247,22 @@
     </div>
     <select bind:value={sort}>
       <option value="relevance">{provider === "curseforge" ? "Popular" : "Relevance"}</option>
-      <option value="downloads">Downloads</option>
+      <option value="downloads">Most downloaded</option>
+      <option value="follows">{provider === "curseforge" ? "Top rated" : "Most followed"}</option>
       <option value="updated">Recently updated</option>
       <option value="newest">Newest</option>
     </select>
   </div>
+
+  {#if cats.length}
+    <div class="cats">
+      <Icon name="filter" size={14} />
+      {#each cats as c (c.id)}
+        <button class={["chip", "sm", { active: picked.includes(c.id) }]} onclick={() => toggleCat(c.id)} title={c.group}>{c.name}</button>
+      {/each}
+      {#if picked.length}<button class="ghost sm" onclick={() => (picked = [])}>Clear</button>{/if}
+    </div>
+  {/if}
 
   {#if inst}
     <p class="muted hint">
@@ -270,7 +294,7 @@
             {#if h.icon_url}<img src={h.icon_url} alt="" loading="lazy" />{:else}<div class="noicon"><Icon name="cube" size={26} /></div>{/if}
             <div class="meta">
               <b>{h.title}</b>
-              <span class="muted small">by {h.author || "unknown"} · {fmt.format(h.downloads)} downloads · {ago(h.updated)}</span>
+              <span class="muted small">by {h.author || "unknown"} · {fmt.format(h.downloads)} downloads{h.follows != null ? ` · ${fmt.format(h.follows)} followers` : ""} · {ago(h.updated)}</span>
               <p class="desc">{h.description}</p>
             </div>
           </button>
@@ -404,6 +428,14 @@
 {/if}
 
 <style>
+  .cats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin: 10px 0 4px;
+    color: var(--text-faint);
+  }
   .top {
     display: flex;
     align-items: center;
@@ -433,7 +465,7 @@
     display: flex;
     background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     padding: 3px;
   }
   .seg button {
@@ -455,7 +487,7 @@
     gap: 8px;
     background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     padding: 0 12px;
     color: var(--text-faint);
   }
@@ -498,7 +530,7 @@
   .noicon {
     width: 56px;
     height: 56px;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     flex-shrink: 0;
     object-fit: cover;
     background: var(--surface-2);
@@ -606,7 +638,7 @@
   .dhead img {
     width: 72px;
     height: 72px;
-    border-radius: 12px;
+    border-radius: var(--radius);
   }
   .dhead p {
     margin: 0 0 4px;
@@ -657,7 +689,7 @@
     gap: 12px;
     padding: 8px 10px;
     background: var(--surface-2);
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
   }
   .chan {
     font-size: 11px;
@@ -686,7 +718,7 @@
     align-items: flex-start;
     padding: 10px 12px;
     margin-top: 8px;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     background: rgba(250, 204, 21, 0.08);
     color: #fde68a;
   }

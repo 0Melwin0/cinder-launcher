@@ -130,7 +130,7 @@
     gap: 8px;
     padding: 0 6px 0 12px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     background: var(--surface-1);
     color: var(--text-dim);
   }
@@ -147,7 +147,7 @@
   .seg {
     display: flex;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     overflow: hidden;
   }
   .seg button {
@@ -171,7 +171,7 @@
     flex-direction: column;
     gap: 4px;
     padding: 14px;
-    border-radius: 16px;
+    border-radius: var(--radius);
     background: var(--surface-1);
     border: 1px solid var(--border);
     cursor: pointer;
@@ -236,7 +236,7 @@
     align-items: center;
     gap: 10px;
     padding: 8px 10px;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     cursor: pointer;
     font-size: 13px;
     content-visibility: auto;

@@ -171,3 +171,26 @@ async fn cas_store_places_by_hardlink() {
     assert_eq!(store.place(&sha, &b).await.unwrap(), Placement::AlreadyPresent);
     assert_eq!(std::fs::read(&b).unwrap(), body);
 }
+
+#[tokio::test]
+async fn speed_limit_slows_downloads() {
+    let server = MockServer::start().await;
+    let body = vec![7u8; 600 * 1024];
+    Mock::given(method("GET"))
+        .and(path("/big"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone()))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine();
+    e.set_speed_limit(1024 * 1024); // 1 MiB/s: 600 KiB takes ~0.6 s
+    let t = std::time::Instant::now();
+    e.download(Job::new(format!("{}/big", server.uri()), dir.path().join("a"))).await.unwrap();
+    let limited = t.elapsed();
+    assert!(limited >= Duration::from_millis(450), "took {limited:?}");
+
+    e.set_speed_limit(0);
+    let t = std::time::Instant::now();
+    e.download(Job::new(format!("{}/big", server.uri()), dir.path().join("b"))).await.unwrap();
+    assert!(t.elapsed() < limited / 2, "unlimited took {:?}", t.elapsed());
+}

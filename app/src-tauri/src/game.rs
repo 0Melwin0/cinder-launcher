@@ -168,8 +168,25 @@ pub async fn prepare_instance(
         .as_ref()
         .map(|j| (j.component.clone(), j.major_version))
         .unwrap_or_else(|| ("jre-legacy".into(), 8));
-    let java = match &inst.config.java.path {
-        Some(p) => p.clone(),
+    // Instance Java, else the global Java if it is new enough, else the
+    // runtime Mojang recommends for this version.
+    let global_java = {
+        let g = state.settings.lock().unwrap().java_path.clone();
+        (!g.is_empty()).then(|| std::path::PathBuf::from(g))
+    };
+    let global_java = match global_java {
+        Some(g) if inst.config.java.path.is_none() => match probe(&g).await {
+            Ok(info) if info.major >= required => Some(g),
+            Ok(info) => {
+                tracing::info!(java = %g.display(), have = info.major, required, "global Java too old for this version, using the managed runtime");
+                None
+            }
+            Err(e) => return Err(format!("The Java set in Settings can't be used ({}): {e}", g.display())),
+        },
+        _ => None,
+    };
+    let java = match inst.config.java.path.clone().or(global_java) {
+        Some(p) => p,
         None => {
             let (task, progress) = state.tasks.start(format!("Java runtime {component}"), Some(id.to_string()));
             let _ = app.emit("tasks-changed", ());
@@ -241,16 +258,42 @@ async fn run(
     let session = resolve_session(state, launch_as).await?;
     let (installed, java) = prepare_instance(app, state, inst, false).await?;
 
-    let default_mem = state.settings.lock().unwrap().default_max_memory_mb;
+    let g = state.settings.lock().unwrap().clone();
+    let o = &inst.config.launch;
+    // Instance values win; an instance's empty string switches a global command off.
+    let pick = |own: &Option<String>, global: &str| own.clone().unwrap_or_else(|| global.to_string()).trim().to_string();
+    let pre_launch = pick(&o.pre_launch, &g.pre_launch);
+    let post_exit = pick(&o.post_exit, &g.post_exit);
+    let wrapper = pick(&o.wrapper, &g.wrapper);
+    let mut env = launcher_launch::parse_env(&g.env);
+    for (k, v) in launcher_launch::parse_env(o.env.as_deref().unwrap_or("")) {
+        env.retain(|(ek, _)| *ek != k);
+        env.push((k, v));
+    }
+    let mut jvm_args = launcher_launch::split_command(&g.jvm_args);
+    jvm_args.extend(inst.config.java.jvm_args.iter().cloned());
+    let hook_env = hook_env(inst, &java);
+
+    if !pre_launch.is_empty() {
+        log_line(app, state, id, format!("[Cinder] Running pre-launch command: {pre_launch}"));
+        let code = run_hook(app, state, id, &pre_launch, &inst.game_dir(), &hook_env).await?;
+        if code != Some(0) {
+            return Err(format!("The pre-launch command failed (exit code {}), so the game was not started.", code.map_or("none".into(), |c| c.to_string())));
+        }
+    }
+
     let opts = LaunchOptions {
         game_dir: inst.game_dir(),
         java,
-        min_memory_mb: inst.config.java.min_memory_mb,
-        max_memory_mb: Some(inst.config.java.max_memory_mb.unwrap_or(default_mem)),
-        extra_jvm_args: inst.config.java.jvm_args.clone(),
-        resolution: inst.config.resolution,
+        min_memory_mb: inst.config.java.min_memory_mb.or((g.default_min_memory_mb > 0).then_some(g.default_min_memory_mb)),
+        max_memory_mb: Some(inst.config.java.max_memory_mb.unwrap_or(g.default_max_memory_mb)),
+        extra_jvm_args: jvm_args,
+        resolution: inst.config.resolution.or((g.game_width > 0).then_some((g.game_width, g.game_height))),
+        fullscreen: o.fullscreen.unwrap_or(g.fullscreen),
+        wrapper: launcher_launch::split_command(&wrapper),
+        env,
         session,
-        launcher_name: "launcher".into(),
+        launcher_name: "cinder-launcher".into(),
         launcher_version: env!("CARGO_PKG_VERSION").into(),
     };
     let cmd = launcher_launch::prepare(&state.layout, &state.env, &installed, &opts)
@@ -268,6 +311,7 @@ async fn run(
         r.stop = Some(stop_tx);
     }
     emit_state(app, id, GameState::Running { pid: game.pid });
+    window_while_playing(app, &g.on_launch, true);
 
     // Forward logs in batches every 100 ms (never one event per line).
     let forward = {
@@ -310,6 +354,13 @@ async fn run(
         let _ = tokio::task::spawn_blocking(move || s.instances.record_play(&id, started_at, seconds)).await;
     }
     let _ = app.emit("instances-changed", ());
+    window_while_playing(app, &g.on_launch, false);
+    if !post_exit.is_empty() {
+        log_line(app, state, id, format!("[Cinder] Running post-exit command: {post_exit}"));
+        if let Err(e) = run_hook(app, state, id, &post_exit, &inst.game_dir(), &hook_env).await {
+            log_line(app, state, id, format!("[Cinder] Post-exit command failed: {e}"));
+        }
+    }
     let status = status?;
     // `stop()` takes the sender, so a missing sender means the user pressed Stop:
     // a non-zero exit then is not a crash.
@@ -325,6 +376,77 @@ async fn run(
         },
     );
     Ok(())
+}
+
+/// Variables available to pre-launch and post-exit commands (Prism uses the
+/// same names, so existing scripts keep working).
+fn hook_env(inst: &launcher_instance::Instance, java: &std::path::Path) -> Vec<(String, String)> {
+    vec![
+        ("INST_ID".into(), inst.config.id.clone()),
+        ("INST_NAME".into(), inst.config.name.clone()),
+        ("INST_DIR".into(), inst.dir.display().to_string()),
+        ("INST_MC_DIR".into(), inst.game_dir().display().to_string()),
+        ("INST_MC_VER".into(), inst.config.game_version.clone()),
+        ("INST_LOADER".into(), inst.config.loader.kind().to_string()),
+        ("INST_JAVA".into(), java.display().to_string()),
+    ]
+}
+
+fn log_line(app: &AppHandle, state: &AppState, id: &str, text: String) {
+    let line = LogLine { level: launcher_launch::Level::Info, text };
+    state.push_logs(id, std::slice::from_ref(&line));
+    let _ = app.emit("game-log", LogEvent { id, lines: vec![LogView::from(&line)] });
+}
+
+/// Run a user command through the system shell, its output going to the
+/// instance's log. Returns the exit code.
+async fn run_hook(app: &AppHandle, state: &AppState, id: &str, command: &str, cwd: &std::path::Path, env: &[(String, String)]) -> Result<Option<i32>, String> {
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("cmd");
+        // raw_arg keeps the user's quoting exactly as typed.
+        c.arg("/D").arg("/S").arg("/C").raw_arg(format!("\"{command}\""));
+        c.creation_flags(0x0800_0000);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("sh");
+        c.arg("-c").arg(command);
+        c
+    };
+    std::fs::create_dir_all(cwd).map_err(|e| e.to_string())?;
+    let out = cmd
+        .current_dir(cwd)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .map_err(|e| format!("couldn't run the command: {e}"))?;
+    for text in String::from_utf8_lossy(&out.stdout).lines().chain(String::from_utf8_lossy(&out.stderr).lines()) {
+        log_line(app, state, id, text.to_string());
+    }
+    Ok(out.status.code())
+}
+
+/// Minimize or hide the launcher while a game runs, and bring it back after.
+fn window_while_playing(app: &AppHandle, mode: &str, started: bool) {
+    use tauri::Manager;
+    let Some(w) = app.get_webview_window("main") else { return };
+    match (mode, started) {
+        ("minimize", true) => {
+            let _ = w.minimize();
+        }
+        ("hide", true) => {
+            let _ = w.hide();
+        }
+        ("minimize" | "hide", false) => {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+        _ => {}
+    }
 }
 
 pub fn stop(state: &AppState, id: &str) -> bool {

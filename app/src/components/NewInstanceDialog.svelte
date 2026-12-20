@@ -187,7 +187,7 @@
     gap: 8px;
     padding: 0 10px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     background: var(--surface-0);
     color: var(--text-dim);
   }
@@ -201,7 +201,7 @@
     height: 240px;
     overflow: auto;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     background: var(--surface-0);
     padding: 4px;
   }
@@ -212,7 +212,7 @@
     align-items: center;
     background: transparent;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     padding: 8px 10px;
     text-align: left;
     color: var(--text);

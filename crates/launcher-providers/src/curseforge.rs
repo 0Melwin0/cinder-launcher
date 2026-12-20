@@ -61,6 +61,7 @@ impl CurseForge {
             SortBy::Downloads => 6,
             SortBy::Updated => 3,
             SortBy::Newest => 11,
+            SortBy::Follows => 12, // rating
         };
         let mut path = format!(
             "/mods/search?gameId={GAME_ID}&classId={}&searchFilter={}&sortField={sort}&sortOrder=desc&index={offset}&pageSize={limit}",
@@ -69,6 +70,10 @@ impl CurseForge {
         );
         if let Some(v) = q.game_version.as_deref().filter(|v| !v.is_empty()) {
             path.push_str(&format!("&gameVersion={}", enc(v)));
+        }
+        let cats: Vec<u64> = q.categories.iter().filter_map(|c| c.parse().ok()).take(10).collect();
+        if !cats.is_empty() {
+            path.push_str(&format!("&categoryIds={}", enc(&serde_json::to_string(&cats).expect("serializable"))));
         }
         if q.kind.uses_loader() {
             if let Some(t) = q.loader.as_deref().and_then(loader_type) {
@@ -93,10 +98,25 @@ impl CurseForge {
                     title: m.name,
                     description: m.summary,
                     downloads: m.download_count as u64,
+                    follows: None,
                     updated: m.date_modified,
                 })
                 .collect(),
         })
+    }
+
+    /// Categories for a content kind (only those of this class, not the class itself).
+    pub async fn categories(&self, kind: ContentKind) -> Result<Vec<Category>, ProviderError> {
+        let class = class_id(kind);
+        let r: Data<Vec<RawCategoryFull>> = self.get(&format!("/categories?gameId={GAME_ID}&classId={class}")).await?;
+        let mut out: Vec<Category> = r
+            .data
+            .into_iter()
+            .filter(|c| !c.is_class.unwrap_or(false) && c.class_id.is_none_or(|id| id == class))
+            .map(|c| Category { id: c.id.to_string(), name: c.name, group: "Categories".into() })
+            .collect();
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(out)
     }
 
     async fn raw_mod(&self, id: &str) -> Result<RawMod, ProviderError> {
@@ -293,6 +313,15 @@ struct RawAuthor {
 #[derive(Deserialize)]
 struct RawCategory {
     name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCategoryFull {
+    id: u64,
+    name: String,
+    is_class: Option<bool>,
+    class_id: Option<u32>,
 }
 
 #[derive(Deserialize, Default)]

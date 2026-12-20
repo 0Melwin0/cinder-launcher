@@ -26,6 +26,8 @@ pub struct AppState {
     pub loaders: launcher_loaders::Loaders,
     pub providers: launcher_providers::Providers,
     pub cf_key_loaded: tokio::sync::OnceCell<()>,
+    /// Discover categories, "provider:kind" -> list (fetched once per session).
+    pub categories: std::sync::Mutex<std::collections::HashMap<String, Vec<launcher_providers::Category>>>,
     pub instances: Arc<InstanceManager>,
     pub accounts: Arc<Accounts>,
     pub settings: Mutex<Settings>,
@@ -53,6 +55,7 @@ impl AppState {
             ..Default::default()
         })
         .map_err(|e| e.to_string())?;
+        engine.set_speed_limit(settings.speed_limit_kbps as u64 * 1024);
         let env = Environment::current();
         let installer = Installer::new(engine.clone(), layout.clone(), env.clone());
         let instances = InstanceManager::open(layout.instances(), &layout.root().join("launcher.db"), layout.root().join("trash"))
@@ -71,6 +74,7 @@ impl AppState {
             loaders,
             providers: launcher_providers::Providers::new(None),
             cf_key_loaded: tokio::sync::OnceCell::new(),
+            categories: Default::default(),
             installer,
             instances: Arc::new(instances),
             accounts: Arc::new(accounts),

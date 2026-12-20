@@ -22,6 +22,47 @@ pub struct Settings {
     pub background_opacity: f32,
     /// Blur radius in CSS pixels (0 = sharp).
     pub background_blur: u32,
+
+    // ---- appearance ----
+    /// Accent colour, `#rrggbb`.
+    pub accent: String,
+    /// Background tone: warm, neutral, cool or black.
+    pub tone: String,
+    /// comfortable or compact.
+    pub density: String,
+    /// Corner roundness in pixels for cards (buttons scale with it).
+    pub radius: u32,
+    /// Interface text size in percent.
+    pub font_scale: u32,
+    pub reduce_motion: bool,
+
+    // ---- Java ----
+    /// Java for every instance that doesn't set its own (empty = the
+    /// runtime Mojang recommends for each version, downloaded as needed).
+    pub java_path: String,
+    /// 0 = let Java decide.
+    pub default_min_memory_mb: u32,
+    /// Added to every instance's own JVM arguments.
+    pub jvm_args: String,
+
+    // ---- launching ----
+    pub pre_launch: String,
+    pub post_exit: String,
+    pub wrapper: String,
+    /// `KEY=VALUE` per line.
+    pub env: String,
+    pub fullscreen: bool,
+    /// Default window size (0 = the game's default).
+    pub game_width: u32,
+    pub game_height: u32,
+    /// What the launcher window does while a game runs: keep, minimize or hide.
+    pub on_launch: String,
+    /// Switch to the Logs tab when a game starts.
+    pub open_logs_on_launch: bool,
+
+    // ---- downloads ----
+    /// 0 = unlimited.
+    pub speed_limit_kbps: u32,
 }
 
 impl Default for Settings {
@@ -36,6 +77,25 @@ impl Default for Settings {
             background: String::new(),
             background_opacity: 0.35,
             background_blur: 0,
+            accent: "#ff7a33".into(),
+            tone: "warm".into(),
+            density: "comfortable".into(),
+            radius: 14,
+            font_scale: 100,
+            reduce_motion: false,
+            java_path: String::new(),
+            default_min_memory_mb: 0,
+            jvm_args: String::new(),
+            pre_launch: String::new(),
+            post_exit: String::new(),
+            wrapper: String::new(),
+            env: String::new(),
+            fullscreen: false,
+            game_width: 0,
+            game_height: 0,
+            on_launch: "keep".into(),
+            open_logs_on_launch: false,
+            speed_limit_kbps: 0,
         }
     }
 }
@@ -70,6 +130,35 @@ impl Settings {
         }
         self.background_opacity = self.background_opacity.clamp(0.0, 1.0);
         self.background_blur = self.background_blur.min(40);
+        let hex = self.accent.len() == 7 && self.accent.starts_with('#') && self.accent[1..].chars().all(|c| c.is_ascii_hexdigit());
+        if !hex {
+            self.accent = "#ff7a33".into();
+        }
+        self.accent = self.accent.to_ascii_lowercase();
+        if !matches!(self.tone.as_str(), "warm" | "neutral" | "cool" | "black") {
+            self.tone = "warm".into();
+        }
+        if self.density != "compact" {
+            self.density = "comfortable".into();
+        }
+        self.radius = self.radius.min(24);
+        self.font_scale = self.font_scale.clamp(85, 130);
+        self.java_path = self.java_path.trim().to_string();
+        if self.default_min_memory_mb != 0 {
+            self.default_min_memory_mb = self.default_min_memory_mb.clamp(256, self.default_max_memory_mb);
+        }
+        if self.game_width == 0 || self.game_height == 0 {
+            (self.game_width, self.game_height) = (0, 0);
+        } else {
+            self.game_width = self.game_width.clamp(320, 15360);
+            self.game_height = self.game_height.clamp(240, 8640);
+        }
+        if !matches!(self.on_launch.as_str(), "keep" | "minimize" | "hide") {
+            self.on_launch = "keep".into();
+        }
+        if self.speed_limit_kbps != 0 {
+            self.speed_limit_kbps = self.speed_limit_kbps.max(128);
+        }
         // Only a bare file name is accepted: the UI can't point this at an
         // arbitrary path through save_settings.
         if self.background.contains(['/', '\\']) || self.background.starts_with('.') {

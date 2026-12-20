@@ -107,6 +107,18 @@ pub async fn set_curseforge_key(state: S<'_>, key: String) -> Res<()> {
     Ok(())
 }
 
+/// Categories to filter Discover by. Cached per provider and kind for the session.
+#[tauri::command]
+pub async fn content_categories(state: S<'_>, provider: Provider, kind: ContentKind) -> Res<Vec<launcher_providers::Category>> {
+    let key = format!("{}:{}", provider.name(), kind.folder());
+    if let Some(c) = state.categories.lock().unwrap().get(&key) {
+        return Ok(c.clone());
+    }
+    let list = providers(&state).await.categories(provider, kind).await.map_err(|e| e.to_string())?;
+    state.categories.lock().unwrap().insert(key, list.clone());
+    Ok(list)
+}
+
 #[tauri::command]
 pub async fn content_search(state: S<'_>, provider: Provider, query: SearchQuery) -> Res<SearchPage> {
     providers(&state).await.search(provider, &query).await.map_err(|e| e.to_string())

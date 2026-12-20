@@ -9,8 +9,11 @@
   --text-dim: #ae9f97;
   --text-faint: #716560;
   --accent: #ff7a33;
-  --accent-soft: rgba(255, 122, 51, 0.13);
-  --accent-glow: rgba(255, 122, 51, 0.3);
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent) 30%, transparent);
+  --accent-ink: #1a0b03;
+  --radius: 14px;
+  --radius-sm: 10px;
   --danger: #ef4444;
   --mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
   color-scheme: dark;
@@ -54,7 +57,7 @@ textarea,
 .card {
   background: var(--surface-1);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius);
 }
 
 button {
@@ -64,7 +67,7 @@ button {
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
@@ -79,7 +82,7 @@ button:disabled {
 }
 button.primary {
   background: var(--accent);
-  color: #2a0e02;
+  color: var(--accent-ink);
   border-color: transparent;
   font-weight: 650;
 }
@@ -131,7 +134,7 @@ button.chip {
 }
 button.chip.active {
   background: var(--accent-soft);
-  border-color: rgba(255, 122, 51, 0.4);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
   color: var(--accent);
 }
 
@@ -142,7 +145,7 @@ textarea {
   color: var(--text);
   background: var(--surface-0);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   padding: 8px 11px;
   outline: none;
   transition: border-color 0.12s, box-shadow 0.12s;
@@ -150,7 +153,7 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus {
-  border-color: rgba(255, 122, 51, 0.55);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 select {
@@ -192,10 +195,37 @@ textarea {
 }
 ::-webkit-scrollbar-thumb {
   background: var(--surface-3);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* Compact density: tighter spacing everywhere. */
+[data-density="compact"] .page {
+  padding: 18px 22px 30px;
+}
+[data-density="compact"] button {
+  padding: 6px 11px;
+}
+[data-density="compact"] button.sm {
+  padding: 4px 8px;
+}
+[data-density="compact"] input,
+[data-density="compact"] select,
+[data-density="compact"] textarea {
+  padding: 6px 9px;
+}
+[data-density="compact"] .card {
+  --pad: 12px;
+}
+
+/* Reduced motion: no transitions or animations. */
+[data-motion="reduce"] *,
+[data-motion="reduce"] *::before,
+[data-motion="reduce"] *::after {
+  transition: none !important;
+  animation: none !important;
 }

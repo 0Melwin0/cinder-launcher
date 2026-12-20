@@ -40,7 +40,7 @@
     overflow: auto;
     background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius);
     padding: 20px 22px 22px;
     box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
     animation: pop 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.2);

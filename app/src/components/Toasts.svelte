@@ -28,7 +28,7 @@
     gap: 10px;
     align-items: flex-start;
     padding: 12px 14px;
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     border: 1px solid var(--border);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
@@ -41,7 +41,7 @@
     color: #fecaca;
   }
   .toast.success {
-    border-color: rgba(255, 122, 51, 0.45);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   }
   @keyframes slide {
     from {

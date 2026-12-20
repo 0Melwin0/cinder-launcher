@@ -28,10 +28,10 @@
     align-items: center;
     gap: 8px;
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     padding: 9px 18px;
     font-weight: 650;
-    color: #2a0e02;
+    color: var(--accent-ink);
     background: var(--accent);
     box-shadow: 0 4px 16px var(--accent-glow);
     transition: transform 0.12s, filter 0.12s, background 0.2s;

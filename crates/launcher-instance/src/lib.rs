@@ -8,7 +8,7 @@ mod index;
 mod model;
 
 pub use index::{compare_versions, ListQuery, SortBy, SyncStats};
-pub use model::{InstanceConfig, InstanceSummary, JavaSettings, Loader, CONFIG_FILE, FORMAT_VERSION, GAME_DIR};
+pub use model::{InstanceConfig, InstanceSummary, JavaSettings, LaunchOverrides, Loader, CONFIG_FILE, FORMAT_VERSION, GAME_DIR};
 
 use index::Index;
 use std::path::{Path, PathBuf};
@@ -166,6 +166,7 @@ impl InstanceManager {
             favorite: false,
             java: JavaSettings::default(),
             resolution: None,
+            launch: Default::default(),
             created_at: now(),
             last_played: None,
             play_time_secs: 0,

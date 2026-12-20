@@ -51,9 +51,56 @@ pub struct LaunchOptions {
     pub max_memory_mb: Option<u32>,
     pub extra_jvm_args: Vec<String>,
     pub resolution: Option<(u32, u32)>,
+    /// Start in fullscreen (`--fullscreen`).
+    pub fullscreen: bool,
+    /// Program (and its arguments) to run Java through, e.g. `prime-run`.
+    pub wrapper: Vec<String>,
+    /// Extra environment variables for the game process.
+    pub env: Vec<(String, String)>,
     pub session: Session,
     pub launcher_name: String,
     pub launcher_version: String,
+}
+
+/// Split a command line into words: whitespace separates, double or single
+/// quotes group (no other escapes). Used for wrapper commands.
+pub fn split_command(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut started = false;
+    for c in line.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => cur.push(c),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                started = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if started || !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                    started = false;
+                }
+            }
+            (None, c) => cur.push(c),
+        }
+    }
+    if started || !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// `KEY=VALUE` lines (blank lines and `#` comments ignored).
+pub fn parse_env(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .filter(|(k, _)| !k.is_empty() && !k.contains(char::is_whitespace))
+        .collect()
 }
 
 /// A fully resolved command line.
@@ -62,6 +109,9 @@ pub struct LaunchCommand {
     pub java: PathBuf,
     pub args: Vec<String>,
     pub cwd: PathBuf,
+    /// Runs Java: `wrapper[0] wrapper[1..] java args...`.
+    pub wrapper: Vec<String>,
+    pub env: Vec<(String, String)>,
     secrets: Vec<String>,
 }
 
@@ -230,11 +280,32 @@ pub async fn prepare(
             game.extend(["--width".into(), w.to_string(), "--height".into(), h.to_string()]);
         }
     }
+    if opts.fullscreen && !game.iter().any(|a| a == "--fullscreen") {
+        game.push("--fullscreen".into());
+    }
     out.extend(args::drop_empty_flag_values(game));
 
     let mut secrets = vec![];
     if s.access_token.len() > 4 {
         secrets.push(s.access_token.clone());
     }
-    Ok(LaunchCommand { java: opts.java.clone(), args: out, cwd: opts.game_dir.clone(), secrets })
+    Ok(LaunchCommand {
+        java: opts.java.clone(),
+        args: out,
+        cwd: opts.game_dir.clone(),
+        wrapper: opts.wrapper.clone(),
+        env: opts.env.clone(),
+        secrets,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_and_env() {
+        assert_eq!(split_command(r#"  prime-run "C:\Program Files\x.exe" -a '' "#), ["prime-run", r"C:\Program Files\x.exe", "-a", ""]);
+        assert_eq!(parse_env("A=1\n# c\n\nB = two words\nbad line\n=x"), [("A".into(), "1".into()), ("B".into(), "two words".into())]);
+    }
 }

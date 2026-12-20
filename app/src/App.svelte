@@ -13,6 +13,12 @@
   import Settings from "./pages/Settings.svelte";
   import { api, errorText } from "./lib/api";
   import { app, go, init, runningCount, type Route } from "./lib/store.svelte";
+  import { applyTheme } from "./lib/theme";
+
+  $effect(() => {
+    const s = app.settings;
+    if (s) applyTheme({ accent: s.accent, tone: s.tone, density: s.density, radius: s.radius, font_scale: s.font_scale, reduce_motion: s.reduce_motion });
+  });
 
   let ready = $state(false);
   let fatal = $state<string | null>(null);
@@ -133,7 +139,7 @@
     gap: 12px;
     padding: 9px 12px;
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-dim);
     text-align: left;
@@ -162,7 +168,7 @@
     padding: 1px 6px;
     border-radius: 999px;
     background: var(--accent);
-    color: #2a0e02;
+    color: var(--accent-ink);
   }
   .count.dim {
     background: var(--surface-3);
@@ -177,7 +183,7 @@
     gap: 10px;
     padding: 10px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: var(--surface-1);
     color: var(--text);
     text-align: left;
@@ -185,7 +191,7 @@
   .avatar {
     width: 32px;
     height: 32px;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     display: grid;
     place-items: center;
     font-weight: 700;

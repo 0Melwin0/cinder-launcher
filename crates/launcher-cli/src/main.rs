@@ -610,8 +610,11 @@ async fn main() -> anyhow::Result<()> {
                 max_memory_mb: Some(memory),
                 extra_jvm_args: vec![],
                 resolution,
+                fullscreen: false,
+                wrapper: vec![],
+                env: vec![],
                 session,
-                launcher_name: "launcher".into(),
+                launcher_name: "cinder-launcher".into(),
                 launcher_version: env!("CARGO_PKG_VERSION").into(),
             };
             let cmd = launcher_launch::prepare(&layout, &env, &installed, &opts).await?;

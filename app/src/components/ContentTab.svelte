@@ -181,7 +181,7 @@
     gap: 8px;
     background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     padding: 0 12px;
     color: var(--text-faint);
   }
@@ -228,7 +228,7 @@
     align-items: center;
     gap: 12px;
     padding: 8px 10px;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
   }
   .item:hover {
     background: var(--surface-2);
@@ -241,7 +241,7 @@
   .noicon {
     width: 36px;
     height: 36px;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     flex-shrink: 0;
     background: var(--surface-2);
     object-fit: cover;

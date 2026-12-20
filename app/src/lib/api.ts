@@ -33,6 +33,7 @@ export interface InstanceConfig {
   favorite: boolean;
   java: { path: string | null; min_memory_mb: number | null; max_memory_mb: number | null; jvm_args: string[] };
   resolution: [number, number] | null;
+  launch: LaunchOverrides;
   created_at: number;
   last_played: number | null;
   play_time_secs: number;
@@ -73,6 +74,7 @@ export interface InstancePatch {
   jvm_args?: string;
   /** [0,0] clears */
   resolution?: [number, number];
+  launch?: LaunchOverrides;
 }
 
 export interface VersionView {
@@ -129,6 +131,34 @@ export interface Settings {
   background: string;
   background_opacity: number;
   background_blur: number;
+  accent: string;
+  tone: "warm" | "neutral" | "cool" | "black";
+  density: "comfortable" | "compact";
+  radius: number;
+  font_scale: number;
+  reduce_motion: boolean;
+  java_path: string;
+  default_min_memory_mb: number;
+  jvm_args: string;
+  pre_launch: string;
+  post_exit: string;
+  wrapper: string;
+  env: string;
+  fullscreen: boolean;
+  game_width: number;
+  game_height: number;
+  on_launch: "keep" | "minimize" | "hide";
+  open_logs_on_launch: boolean;
+  speed_limit_kbps: number;
+}
+
+/** Per-instance launch settings; null = use the global setting. */
+export interface LaunchOverrides {
+  pre_launch: string | null;
+  post_exit: string | null;
+  wrapper: string | null;
+  env: string | null;
+  fullscreen: boolean | null;
 }
 
 export interface JavaView {
@@ -163,13 +193,14 @@ export type LaunchAs = "default" | { account: string } | { offline: string };
 // ---- content (Modrinth / CurseForge) ----------------------------------------
 export type Provider = "modrinth" | "curseforge";
 export type ContentKind = "mod" | "resourcepack" | "shaderpack";
-export type ContentSort = "relevance" | "downloads" | "updated" | "newest";
+export type ContentSort = "relevance" | "downloads" | "follows" | "updated" | "newest";
 export interface SearchQuery {
   text: string;
   kind: ContentKind;
   game_version?: string | null;
   loader?: string | null;
   sort: ContentSort;
+  categories?: string[];
   offset: number;
   limit: number;
 }
@@ -182,9 +213,15 @@ export interface SearchHit {
   author: string;
   icon_url: string | null;
   downloads: number;
+  follows: number | null;
   updated: string;
   categories: string[];
   kind: ContentKind;
+}
+export interface ContentCategory {
+  id: string;
+  name: string;
+  group: string;
 }
 export interface SearchPage {
   hits: SearchHit[];
@@ -317,6 +354,8 @@ export const api = {
   javaList: () => invoke<JavaView[]>("java_list"),
   curseforgeStatus: () => invoke<{ has_key: boolean; from_env: boolean }>("curseforge_status"),
   setCurseforgeKey: (key: string) => invoke<void>("set_curseforge_key", { key }),
+  contentCategories: (provider: Provider, kind: ContentKind) => invoke<ContentCategory[]>("content_categories", { provider, kind }),
+  openDataFolder: () => invoke<void>("open_data_folder"),
   contentSearch: (provider: Provider, query: SearchQuery) => invoke<SearchPage>("content_search", { provider, query }),
   contentProject: (provider: Provider, id: string) => invoke<Project>("content_project", { provider, id }),
   contentVersions: (provider: Provider, id: string, kind: ContentKind, instanceId: string | null) =>
