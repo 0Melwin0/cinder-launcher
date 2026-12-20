@@ -124,7 +124,7 @@ pub(crate) async fn send_json<T: DeserializeOwned>(
         }
         if !(200..300).contains(&status) {
             return Err(match (service, status) {
-                ("CurseForge", 403) => ProviderError::BadApiKey,
+                ("CurseForge", 401 | 403) => ProviderError::BadApiKey,
                 _ => ProviderError::Status { service, status, what: what.to_string() },
             });
         }

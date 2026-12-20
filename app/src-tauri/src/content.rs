@@ -5,7 +5,7 @@ use crate::state::AppState;
 use launcher_auth::{KeyringStore, SecretStore, KEYRING_SERVICE};
 use launcher_instance::Instance;
 use launcher_mods::{ContentManager, InstallPlan, InstalledItem, Target, Update};
-use launcher_providers::{ContentKind, Project, ProjectVersion, Provider, SearchPage, SearchQuery};
+use launcher_providers::{ContentKind, Project, ProjectVersion, Provider, ProviderError, SearchPage, SearchQuery};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -98,13 +98,26 @@ pub async fn set_curseforge_key(state: S<'_>, key: String) -> Res<()> {
         return Ok(());
     }
     let probe = launcher_providers::CurseForge::new(launcher_providers::http_client(), Some(key.clone()));
-    probe.search(&SearchQuery { text: "jei".into(), limit: 1, ..Default::default() }).await.map_err(|e| e.to_string())?;
+    // Only a refusal (or no answer at all) means the key can't be used. Any
+    // other failure came after CurseForge accepted the key, so keep the key and
+    // report that problem on its own.
+    let after_auth = match probe.search(&SearchQuery { text: "jei".into(), limit: 1, ..Default::default() }).await {
+        Ok(_) => None,
+        Err(e @ (ProviderError::BadApiKey | ProviderError::Network { .. } | ProviderError::RateLimited { .. })) => return Err(e.to_string()),
+        Err(e) => {
+            tracing::warn!(error = %e, "CurseForge accepted the key, but the test search failed");
+            Some(e.to_string())
+        }
+    };
     let k = key.clone();
     tokio::task::spawn_blocking(move || KeyringStore::new(KEYRING_SERVICE).set(CF_KEY_ENTRY, &k).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())??;
     p.curseforge.set_key(Some(key));
-    Ok(())
+    match after_auth {
+        None => Ok(()),
+        Some(e) => Err(format!("The key was accepted and saved, but a test search then failed: {e}")),
+    }
 }
 
 /// Categories to filter Discover by. Cached per provider and kind for the session.

@@ -261,6 +261,16 @@ struct Data<T> {
     data: T,
 }
 
+/// CurseForge sends `null` for many fields that are usually present (an empty
+/// summary, a mod without authors listed, ...). Read `null` as the default value.
+fn nullable<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
 #[derive(Deserialize)]
 struct Paged<T> {
     data: T,
@@ -270,7 +280,9 @@ struct Paged<T> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Pagination {
+    #[serde(default, deserialize_with = "nullable")]
     index: u32,
+    #[serde(default, deserialize_with = "nullable")]
     total_count: u32,
 }
 
@@ -278,40 +290,44 @@ struct Pagination {
 #[serde(rename_all = "camelCase")]
 struct RawMod {
     id: u64,
+    #[serde(default, deserialize_with = "nullable")]
     name: String,
+    #[serde(default, deserialize_with = "nullable")]
     slug: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     summary: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     download_count: f64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     date_modified: String,
     logo: Option<RawLogo>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     authors: Vec<RawAuthor>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     categories: Vec<RawCategory>,
     class_id: Option<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     links: RawLinks,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     latest_files_indexes: Vec<RawFileIndex>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawLogo {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     thumbnail_url: String,
 }
 
 #[derive(Deserialize)]
 struct RawAuthor {
+    #[serde(default, deserialize_with = "nullable")]
     name: String,
 }
 
 #[derive(Deserialize)]
 struct RawCategory {
+    #[serde(default, deserialize_with = "nullable")]
     name: String,
 }
 
@@ -319,6 +335,7 @@ struct RawCategory {
 #[serde(rename_all = "camelCase")]
 struct RawCategoryFull {
     id: u64,
+    #[serde(default, deserialize_with = "nullable")]
     name: String,
     is_class: Option<bool>,
     class_id: Option<u32>,
@@ -335,6 +352,7 @@ struct RawLinks {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawFileIndex {
+    #[serde(default, deserialize_with = "nullable")]
     game_version: String,
     mod_loader: Option<u32>,
 }
@@ -344,29 +362,32 @@ struct RawFileIndex {
 struct RawFile {
     id: u64,
     mod_id: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     display_name: String,
+    #[serde(default, deserialize_with = "nullable")]
     file_name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     release_type: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     file_date: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     file_length: u64,
     download_url: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     game_versions: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     hashes: Vec<RawHash>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     dependencies: Vec<RawDependency>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     file_fingerprint: u32,
 }
 
 #[derive(Deserialize)]
 struct RawHash {
+    #[serde(default, deserialize_with = "nullable")]
     value: String,
+    #[serde(default, deserialize_with = "nullable")]
     algo: u32,
 }
 
@@ -380,7 +401,7 @@ struct RawDependency {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawFingerprints {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     exact_matches: Vec<RawMatch>,
 }
 
@@ -439,5 +460,28 @@ impl RawFile {
                 .collect(),
             page_url,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nulls_in_replies_are_tolerated() {
+        let json = r#"{"data":[{"id":238222,"name":"JEI","slug":"jei","summary":null,"downloadCount":1.5e8,
+            "dateModified":"2026-12-01T00:00:00Z","logo":{"thumbnailUrl":null},"authors":[{"name":null}],
+            "categories":null,"classId":6,"links":{"websiteUrl":"https://www.curseforge.com/minecraft/mc-mods/jei","wikiUrl":null,"issuesUrl":null,"sourceUrl":null},
+            "latestFilesIndexes":[{"gameVersion":"1.21.1","modLoader":null}]}],
+            "pagination":{"index":0,"pageSize":1,"resultCount":1,"totalCount":null}}"#;
+        let r: Paged<Vec<RawMod>> = serde_json::from_str(json).unwrap();
+        assert_eq!(r.data[0].summary, "");
+        assert_eq!(r.pagination.total_count, 0);
+        let f: RawFile = serde_json::from_str(
+            r#"{"id":1,"modId":2,"displayName":null,"fileName":"a.jar","releaseType":1,"fileDate":null,"fileLength":5,
+                "downloadUrl":null,"gameVersions":null,"hashes":[{"value":"ab","algo":1}],"dependencies":null,"fileFingerprint":7}"#,
+        )
+        .unwrap();
+        assert!(f.download_url.is_none() && f.game_versions.is_empty());
     }
 }

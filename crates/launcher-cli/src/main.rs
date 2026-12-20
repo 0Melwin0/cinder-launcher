@@ -272,7 +272,7 @@ enum ModsCmd {
 
 #[derive(clap::Args)]
 struct ContentArgs {
-    /// modrinth or curseforge (CurseForge needs LAUNCHER_CURSEFORGE_API_KEY).
+    /// modrinth or curseforge (CurseForge uses the key saved in the app, or LAUNCHER_CURSEFORGE_API_KEY).
     #[arg(long, default_value = "modrinth", value_parser = parse_provider)]
     provider: Provider,
     /// mod, resourcepack or shaderpack
@@ -294,8 +294,15 @@ fn parse_kind(s: &str) -> Result<ContentKind, String> {
     ContentKind::parse(s).ok_or_else(|| "use mod, resourcepack or shaderpack".into())
 }
 
+/// The CurseForge key: the environment variable, else the one the app saved
+/// in the system keyring.
 fn providers() -> Providers {
-    Providers::new(std::env::var("LAUNCHER_CURSEFORGE_API_KEY").ok())
+    use launcher_auth::{KeyringStore, SecretStore, KEYRING_SERVICE};
+    let key = std::env::var("LAUNCHER_CURSEFORGE_API_KEY")
+        .ok()
+        .filter(|k| !k.trim().is_empty())
+        .or_else(|| KeyringStore::new(KEYRING_SERVICE).get("curseforge-api-key").ok().flatten());
+    Providers::new(key)
 }
 
 /// `content.json` sits next to the game folder (where `instance.json` is).
