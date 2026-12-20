@@ -418,8 +418,8 @@
       <section class="card pad">
         <h3>Links</h3>
         <div class="row-start">
-          <button class="sm" onclick={() => api.openUrl("https://github.com/melwinengqvist009-design/cinder-launcher")}><Icon name="external" size={13} /> Source code</button>
-          <button class="sm" onclick={() => api.openUrl("https://github.com/melwinengqvist009-design/cinder-launcher/issues")}><Icon name="external" size={13} /> Report a problem</button>
+          <button class="sm" onclick={() => api.openUrl("https://github.com/0Melwin0/cinder-launcher")}><Icon name="external" size={13} /> Source code</button>
+          <button class="sm" onclick={() => api.openUrl("https://github.com/0Melwin0/cinder-launcher/issues")}><Icon name="external" size={13} /> Report a problem</button>
         </div>
       </section>
     {/if}
