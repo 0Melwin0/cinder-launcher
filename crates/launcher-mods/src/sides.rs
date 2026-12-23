@@ -5,6 +5,15 @@ use launcher_providers::{ContentKind, DependencyKind, Provider, Providers};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
+/// Mods that Cinder keeps off servers although their authors don't call them
+/// client-only. Distant Horizons draws far terrain on the player's screen;
+/// servers run without it.
+const FOR_PLAYERS: [&str; 1] = ["distanthorizons"];
+
+pub(crate) fn for_players_only(mod_id: &str) -> bool {
+    FOR_PLAYERS.contains(&mod_id)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
@@ -49,6 +58,7 @@ pub async fn sides(providers: &Providers, items: &[InstalledItem]) -> Vec<ModSid
         .map(|i| {
             let listed = i.source.as_ref().filter(|s| s.provider == Provider::Modrinth).and_then(|s| on.get(&s.project_id).copied().flatten());
             let (side, reason) = match (i.client_only, listed) {
+                _ if i.mod_id.as_deref().is_some_and(for_players_only) => (Side::Client, "Only players need it. The server runs without it."),
                 (true, _) => (Side::Client, "Its own file says it only runs on players' computers."),
                 (_, Some(false)) => (Side::Client, "Modrinth lists it as client-only."),
                 (_, Some(true)) => (Side::Server, "Modrinth says it works on servers."),

@@ -238,22 +238,27 @@ impl VersionJson {
     pub fn resolve_libraries(&self, env: &Environment) -> Vec<ResolvedLibrary> {
         let mut out: Vec<ResolvedLibrary> = Vec::new();
         let mut index: HashMap<String, usize> = HashMap::new();
-        for lib in &self.libraries {
-            if !rules_allow(lib.rules.as_deref(), env) || lib.clientreq == Some(false) {
-                continue;
-            }
-            for resolved in resolve_one(lib, env) {
-                let key = resolved.coord.key();
-                match index.get(&key) {
-                    Some(&i) => out[i] = resolved,
-                    None => {
-                        index.insert(key, out.len());
-                        out.push(resolved);
-                    }
+        for resolved in self.all_libraries(env) {
+            let key = resolved.coord.key();
+            match index.get(&key) {
+                Some(&i) => out[i] = resolved,
+                None => {
+                    index.insert(key, out.len());
+                    out.push(resolved);
                 }
             }
         }
         out
+    }
+
+    /// The same, but every version of each library. Installer tools each have
+    /// their own classpath and may need different versions of one library.
+    pub fn all_libraries(&self, env: &Environment) -> Vec<ResolvedLibrary> {
+        self.libraries
+            .iter()
+            .filter(|lib| rules_allow(lib.rules.as_deref(), env) && lib.clientreq != Some(false))
+            .flat_map(|lib| resolve_one(lib, env))
+            .collect()
     }
 }
 

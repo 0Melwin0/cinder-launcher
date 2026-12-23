@@ -134,8 +134,10 @@ Verified live in the app: Fabric 1.21.1 made from an instance, vanilla 1.12.2 an
 Quilt 1.20.1, NeoForge 1.21.1, Forge 1.12.2 and 1.20.1. Each was started, pinged, backed up
 while running and stopped. The real game joined 1.21.1 and 26.4.1 through the Join button.
 
-Not verified live: a signed-in account on a server that checks ownership, and visitors from
-outside the home. Known limits: a server that outlives a crash of Cinder has to be ended by
+A signed-in account joined its own server. A 75-mod Forge 1.20.1 pack was turned into a
+server, which started and stopped cleanly.
+
+Not verified live: visitors from outside the home. Known limits: a server that outlives a crash of Cinder has to be ended by
 hand; CurseForge doesn't say which mods are client-only.
 
 ## M7 — Advanced

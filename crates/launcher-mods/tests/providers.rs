@@ -355,10 +355,11 @@ async fn sorts_mods_for_a_server() {
         item("shader", Some("BOTH"), None, true),
         item("quiet", Some("HM"), None, false),
         item("off", Some("BOTH"), None, false),
+        launcher_mods::InstalledItem { mod_id: Some("distanthorizons".into()), ..item("Distant Horizons", Some("BOTH"), None, false) },
     ];
     use launcher_mods::Side::*;
     let got = launcher_mods::sides(&modrinth(&server).await, &items).await;
     let sides: Vec<_> = got.iter().map(|m| (m.title.as_str(), m.side)).collect();
-    assert_eq!(sides, [("minimap", Client), ("lib", Server), ("machines", Server), ("handmade", Unknown), ("shader", Client), ("quiet", Unknown)]);
+    assert_eq!(sides, [("minimap", Client), ("lib", Server), ("machines", Server), ("handmade", Unknown), ("shader", Client), ("quiet", Unknown), ("Distant Horizons", Client)]);
     assert_eq!(got[1].reason, "machines needs it.");
 }

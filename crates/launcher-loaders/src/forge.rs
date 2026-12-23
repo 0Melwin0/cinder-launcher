@@ -324,7 +324,7 @@ fn unpack(layout: &Layout, installer: &Path, work: &Path, game: &str) -> Result<
         Some(libs) => {
             let holder: VersionJson = serde_json::from_value(serde_json::json!({ "id": "installer", "libraries": libs }))
                 .map_err(|e| LoaderError::Json { what: "install_profile.json libraries".into(), source: e })?;
-            holder.resolve_libraries(&Environment::current())
+            installer_libraries(&holder)
         }
         None => vec![],
     };
@@ -334,6 +334,12 @@ fn unpack(layout: &Layout, installer: &Path, work: &Path, game: &str) -> Result<
         None => vec![],
     };
     Ok(Plan { id, profile, libraries, data, processors })
+}
+
+/// Forge 47.3.x runs one tool with srgutils 0.4.3 and another with 0.5.6, so
+/// no version may replace another here.
+fn installer_libraries(holder: &VersionJson) -> Vec<launcher_mc::ResolvedLibrary> {
+    holder.all_libraries(&Environment::current())
 }
 
 fn profile_id(profile: &serde_json::Value) -> Result<String, LoaderError> {
@@ -387,6 +393,15 @@ mod tests {
         assert_eq!(compare("14.23.5.2860", "14.23.5.859"), Ordering::Greater);
         assert_eq!(compare("21.4.10-beta", "21.4.10"), Ordering::Less);
         assert_eq!(compare("26.4.1.3-beta", "26.4.1.2-beta"), Ordering::Greater);
+    }
+
+    #[test]
+    fn installer_keeps_every_library_version() {
+        let libs: Vec<_> = ["0.4.3", "0.4.9", "0.5.6"].iter().map(|v| serde_json::json!({ "name": format!("net.minecraftforge:srgutils:{v}") })).collect();
+        let holder: VersionJson = serde_json::from_value(serde_json::json!({ "id": "installer", "libraries": libs })).unwrap();
+        let got: Vec<_> = installer_libraries(&holder).into_iter().map(|l| l.coord.version).collect();
+        assert_eq!(got, ["0.4.3", "0.4.9", "0.5.6"]);
+        assert_eq!(holder.resolve_libraries(&Environment::current()).len(), 1, "the game's classpath still gets one");
     }
 
     #[test]

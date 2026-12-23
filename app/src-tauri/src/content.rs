@@ -190,7 +190,7 @@ pub async fn content_list(state: S<'_>, instance_id: String) -> Res<Vec<Installe
     let mut items = list_items(&inst).await?;
     if inst.dir.starts_with(state.servers.root()) {
         for i in items.iter_mut().filter(|i| i.client_only) {
-            i.warnings.push("Only for players' own game. On a server it does nothing, or stops it from starting.".into());
+            i.warnings.push("Only for players' own game. The server doesn't need it, and it may stop it from starting.".into());
         }
     }
     Ok(items)

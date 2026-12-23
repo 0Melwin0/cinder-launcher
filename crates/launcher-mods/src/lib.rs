@@ -230,7 +230,7 @@ impl ContentManager {
                     source: rec.source.clone(),
                     description: rec.meta.as_ref().map(|m| m.description.clone()).unwrap_or_default(),
                     authors: rec.meta.as_ref().map(|m| m.authors.clone()).unwrap_or_default(),
-                    client_only: rec.meta.as_ref().is_some_and(|m| m.client_only),
+                    client_only: rec.meta.as_ref().is_some_and(|m| m.client_only || sides::for_players_only(&m.mod_id)),
                     homepage: rec.meta.as_ref().and_then(|m| m.homepage.clone()),
                     warnings,
                 });
