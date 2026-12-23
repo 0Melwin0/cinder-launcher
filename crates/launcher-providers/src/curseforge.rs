@@ -85,7 +85,7 @@ impl CurseForge {
         if !cats.is_empty() {
             path.push_str(&format!("&categoryIds={}", enc(&serde_json::to_string(&cats).expect("serializable"))));
         }
-        if q.kind.uses_loader() {
+        if matches!(q.kind, ContentKind::Mod | ContentKind::Modpack) {
             if let Some(t) = q.loader.as_deref().and_then(loader_type) {
                 path.push_str(&format!("&modLoaderType={t}"));
             }
@@ -196,8 +196,8 @@ impl CurseForge {
         let wanted_kind = kind_of(m.class_id);
         out.retain(|v| {
             let game_ok = filter.game_version.as_ref().is_none_or(|g| v.game_versions.contains(g));
-            // Files list loaders as tags; packs have none.
-            let loader_ok = !wanted_kind.uses_loader()
+            // Files list loaders as tags; many packs have none.
+            let loader_ok = !matches!(wanted_kind, ContentKind::Mod | ContentKind::Modpack)
                 || filter.loaders.is_empty()
                 || v.loaders.is_empty()
                 || v.loaders.iter().any(|l| filter.loaders.contains(l));

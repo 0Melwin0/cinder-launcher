@@ -5,7 +5,7 @@ use crate::state::AppState;
 use launcher_auth::{KeyringStore, SecretStore, KEYRING_SERVICE};
 use launcher_instance::Instance;
 use launcher_mods::{ContentManager, InstallPlan, InstalledItem, Target, Update};
-use launcher_providers::{ContentKind, Project, ProjectVersion, Provider, ProviderError, SearchPage, SearchQuery};
+use launcher_providers::{ContentKind, Project, ProjectVersion, Provider, ProviderError, SearchPage, SearchQuery, VersionFilter};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -149,12 +149,21 @@ pub async fn content_project(state: S<'_>, provider: Provider, id: String) -> Re
     providers(&state).await.project(provider, &id).await.map_err(|e| e.to_string())
 }
 
-/// Versions of a project; with an instance, only those that fit it.
+/// Versions of a project: those that fit an instance, or a Minecraft version
+/// and loader.
 #[tauri::command]
-pub async fn content_versions(state: S<'_>, provider: Provider, id: String, kind: ContentKind, instance_id: Option<String>) -> Res<Vec<ProjectVersion>> {
+pub async fn content_versions(
+    state: S<'_>,
+    provider: Provider,
+    id: String,
+    kind: ContentKind,
+    instance_id: Option<String>,
+    game_version: Option<String>,
+    loader: Option<String>,
+) -> Res<Vec<ProjectVersion>> {
     let filter = match instance_id {
         Some(i) => target(&instance(&state, &i).await?).filter(kind).map_err(|e| e.to_string())?,
-        None => Default::default(),
+        None => VersionFilter { game_version, loaders: loader.map(|l| kind.loader_filter(&l)).unwrap_or_default() },
     };
     providers(&state).await.versions(provider, &id, &filter).await.map_err(|e| e.to_string())
 }

@@ -32,10 +32,9 @@ impl Modrinth {
         if let Some(v) = q.game_version.as_deref().filter(|v| !v.is_empty()) {
             facets.push(vec![format!("versions:{v}")]);
         }
-        if q.kind.uses_loader() {
-            if let Some(l) = q.loader.as_deref().filter(|l| !l.is_empty()) {
-                facets.push(accepted_loaders(l).into_iter().map(|l| format!("categories:{l}")).collect());
-            }
+        let loaders = q.loader.as_deref().filter(|l| !l.is_empty()).map(|l| q.kind.loader_filter(l)).unwrap_or_default();
+        if !loaders.is_empty() {
+            facets.push(loaders.into_iter().map(|l| format!("categories:{l}")).collect());
         }
         for c in q.categories.iter().filter(|c| !c.is_empty()).take(10) {
             facets.push(vec![format!("categories:{c}")]);
@@ -124,7 +123,13 @@ impl Modrinth {
             path.push_str(&format!("&game_versions={}", enc(&serde_json::to_string(&[v]).expect("serializable"))));
         }
         let list: Vec<RawVersion> = self.get(&path).await?;
-        Ok(list.into_iter().map(RawVersion::into_model).collect())
+        // Modrinth ignores the loader for modpacks, so check it here as well.
+        let known = |l: &String| matches!(l.as_str(), "fabric" | "quilt" | "forge" | "neoforge");
+        Ok(list
+            .into_iter()
+            .map(RawVersion::into_model)
+            .filter(|v| filter.loaders.is_empty() || !v.loaders.iter().any(known) || v.loaders.iter().any(|l| filter.loaders.contains(l)))
+            .collect())
     }
 
     pub async fn version(&self, id: &str) -> Result<ProjectVersion, ProviderError> {

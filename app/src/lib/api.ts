@@ -541,8 +541,9 @@ export const api = {
   dataFolderDeleteOld: () => invoke<void>("data_folder_delete_old"),
   contentSearch: (provider: Provider, query: SearchQuery) => invoke<SearchPage>("content_search", { provider, query }),
   contentProject: (provider: Provider, id: string) => invoke<Project>("content_project", { provider, id }),
-  contentVersions: (provider: Provider, id: string, kind: ContentKind, instanceId: string | null) =>
-    invoke<ProjectVersion[]>("content_versions", { provider, id, kind, instanceId }),
+  /** Versions that fit an instance, or a Minecraft version and loader. */
+  contentVersions: (provider: Provider, id: string, kind: ContentKind, fits: { instanceId?: string; gameVersion?: string; loader?: string } = {}) =>
+    invoke<ProjectVersion[]>("content_versions", { provider, id, kind, ...fits }),
   contentList: (instanceId: string) => invoke<InstalledItem[]>("content_list", { instanceId }),
   contentPlan: (instanceId: string, provider: Provider, kind: ContentKind, project: string, version: string | null) =>
     invoke<InstallPlan>("content_plan", { instanceId, provider, kind, project, version }),

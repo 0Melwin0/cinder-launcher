@@ -27,8 +27,8 @@ browser in the background:
 - **Mod loaders.** Fabric, Quilt, Forge and NeoForge install in one click. Old Forge
   installers like the one for 1.8.9 work too.
 - **Mods, resource packs and shaders.** Search Modrinth and CurseForge from the Discover
-  page, filtered to the instance you picked and by category, sorted by downloads,
-  followers or rating. Install with every required dependency.
+  page, filtered to the instance you picked or by version, loader and category, sorted by
+  downloads, followers or rating. Install with every required dependency.
   Update everything with one button, including jars you added by hand.
 - **Modpacks.** Install Modrinth and CurseForge packs from Discover or a file. Updates
   show what will change first and keep the configs you edited and the mods you added.

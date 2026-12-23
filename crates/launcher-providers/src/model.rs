@@ -60,6 +60,15 @@ impl ContentKind {
     pub fn uses_loader(self) -> bool {
         self == ContentKind::Mod
     }
+    /// Mods and modpacks can be searched by loader. A Quilt player can use
+    /// Fabric mods, but a Fabric pack makes a Fabric instance.
+    pub fn loader_filter(self, loader: &str) -> Vec<String> {
+        match self {
+            ContentKind::Mod => crate::modrinth::accepted_loaders(loader),
+            ContentKind::Modpack => vec![loader.to_string()],
+            ContentKind::ResourcePack | ContentKind::ShaderPack => vec![],
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -91,7 +100,7 @@ pub struct SearchQuery {
     pub kind: ContentKind,
     /// Only content for this Minecraft version.
     pub game_version: Option<String>,
-    /// Only mods for this loader (ignored for packs).
+    /// Only mods and modpacks for this loader (ignored for other kinds).
     pub loader: Option<String>,
     pub sort: SortBy,
     /// All of these categories (ids from [`Category::id`]).

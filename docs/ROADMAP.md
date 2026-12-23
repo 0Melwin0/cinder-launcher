@@ -72,6 +72,7 @@ is tested against a mock server only, because no key is built in.
 - [x] Tabbed settings that save as you change them
 - [x] Themes: accent colour (presets or any colour), background tone, roundness, interface size, density, reduced motion
 - [x] Instance icons: 22 glyphs on 12 colours, initials, or an image
+- [x] Discover: filter mods and modpacks by Minecraft version and mod loader (starts from the chosen instance; a filtered modpack installs its newest matching version)
 - [x] Discover: category filters for each provider and content type; sort by followers (Modrinth) or rating (CurseForge)
 - [x] Java: global Java (falls back to the managed runtime when too old), default minimum memory, global JVM arguments with a G1 preset
 - [x] Launching: pre-launch / wrapper / post-exit commands with `INST_*` variables, environment variables, fullscreen, default window size, minimise or hide the launcher while playing, jump to logs on start

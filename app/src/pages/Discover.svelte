@@ -11,6 +11,7 @@
     type ContentKind,
     type ContentSort,
     type InstallPlan,
+    type LoaderKind,
     type PackPreview,
     type Project,
     type ProjectVersion,
@@ -59,11 +60,42 @@
   const modsBlocked = $derived(kind === "mod" && inst?.loader === "vanilla");
   // Modpacks install as their own instance, so the target instance doesn't filter them.
   const isPack = $derived(kind === "modpack");
-  const filterBy = $derived(isPack ? null : inst);
+
+  // Version and loader filters. Until one is picked they follow the target
+  // instance; "" = any. Picks stay when switching between kinds.
+  const loaders: LoaderKind[] = ["fabric", "forge", "neoforge", "quilt"];
+  let pickedVersion = $state<string | null>(null);
+  let pickedLoader = $state<string | null>(null);
+  const instVersion = $derived(isPack ? "" : (inst?.game_version ?? ""));
+  const instLoader = $derived(isPack || !inst || inst.loader === "vanilla" ? "" : inst.loader);
+  const gameVersion = $derived(pickedVersion ?? instVersion);
+  const hasLoader = $derived(kind === "mod" || isPack);
+  const loader = $derived(hasLoader ? (pickedLoader ?? instLoader) : "");
+  const offTarget = $derived(!!inst && !isPack && (gameVersion !== instVersion || (hasLoader && loader !== instLoader)));
+  let releases = $state<string[]>([]);
+  api.listVersions(false).then((v) => (releases = v.filter((x) => x.kind === "release").map((x) => x.id))).catch(() => {});
+  // The current choice may be a snapshot, or the list may not have loaded.
+  const versionOptions = $derived(gameVersion && !releases.includes(gameVersion) ? [gameVersion, ...releases] : releases);
+  function followInstance() {
+    pickedVersion = null;
+    pickedLoader = null;
+  }
+  const filterText = $derived([gameVersion && `Minecraft ${gameVersion}`, loader && loaderName[loader]].filter(Boolean).join(" with "));
+
+  /** The pack's newest version that fits the filters (null = newest of all). */
+  async function packVersion(h: SearchHit): Promise<string | null> {
+    if (!gameVersion && !loader) return null;
+    const wanted = filterText;
+    const fits = await api.contentVersions(h.provider, h.id, "modpack", { gameVersion: gameVersion || undefined, loader: loader || undefined });
+    const v = fits.find((v) => v.channel === "release") ?? fits[0];
+    if (!v) throw new Error(`${h.title} has no version for ${wanted}.`);
+    return v.id;
+  }
   let packJob = $state<{ pending: Promise<PackPreview>; title: string } | null>(null);
   function installPack(h: SearchHit, version: string | null = null) {
     detail = null;
-    packJob = { pending: api.packFetch(h.provider, h.id, version, h.title, h.icon_url), title: `Getting ${h.title}` };
+    const pick = version ? Promise.resolve(version) : packVersion(h);
+    packJob = { pending: pick.then((v) => api.packFetch(h.provider, h.id, v, h.title, h.icon_url)), title: `Getting ${h.title}` };
   }
 
   api.curseforgeStatus().then((s) => (cfKey = s.has_key)).catch(() => (cfKey = false));
@@ -83,8 +115,8 @@
       const page = await api.contentSearch(provider, {
         text,
         kind,
-        game_version: filterBy?.game_version ?? null,
-        loader: filterBy && filterBy.loader !== "vanilla" ? filterBy.loader : null,
+        game_version: gameVersion || null,
+        loader: loader || null,
         sort,
         categories: picked,
         offset: append ? hits.length : 0,
@@ -102,7 +134,7 @@
   }
   $effect(() => {
     // Re-search when any filter changes; typing is debounced.
-    void [provider, kind, sort, target, cfKey, picked];
+    void [provider, kind, sort, gameVersion, loader, cfKey, picked];
     untrack(() => search());
   });
   function onInput() {
@@ -205,7 +237,13 @@
     try {
       const [project, versions] = await Promise.all([
         api.contentProject(hit.provider, hit.id),
-        api.contentVersions(hit.provider, hit.id, hit.kind, modsBlocked || hit.kind === "modpack" ? null : target || null),
+        // Only what can be installed: fits the target, or else the filters.
+        api.contentVersions(
+          hit.provider,
+          hit.id,
+          hit.kind,
+          target && !modsBlocked && hit.kind !== "modpack" ? { instanceId: target } : { gameVersion: gameVersion || undefined, loader: loader || undefined },
+        ),
       ]);
       if (detail?.hit.id === hit.id) {
         detail.project = project;
@@ -232,7 +270,7 @@
     <h1>Discover</h1>
     <label class="target">
       <span class="muted">Install into</span>
-      <select bind:value={target}>
+      <select bind:value={target} onchange={followInstance}>
         <option value="">No instance (browse everything)</option>
         {#each app.recent as i (i.id)}
           <option value={i.id}>{i.name} · {i.game_version} {loaderName[i.loader] ?? i.loader}</option>
@@ -256,13 +294,25 @@
       <Icon name="search" size={16} />
       <input placeholder="Search {kinds.find((k) => k[0] === kind)?.[1].toLowerCase()}…" bind:value={text} oninput={onInput} />
     </div>
-    <select bind:value={sort}>
-      <option value="relevance">{provider === "curseforge" ? "Popular" : "Relevance"}</option>
-      <option value="downloads">Most downloaded</option>
-      <option value="follows">{provider === "curseforge" ? "Top rated" : "Most followed"}</option>
-      <option value="updated">Recently updated</option>
-      <option value="newest">Newest</option>
-    </select>
+    <div class="filters">
+      <select class={{ set: !!gameVersion }} value={gameVersion} onchange={(e) => (pickedVersion = e.currentTarget.value)} aria-label="Minecraft version">
+        <option value="">Any version</option>
+        {#each versionOptions as v (v)}<option value={v}>{v}</option>{/each}
+      </select>
+      {#if hasLoader}
+        <select class={{ set: !!loader }} value={loader} onchange={(e) => (pickedLoader = e.currentTarget.value)} aria-label="Mod loader">
+          <option value="">Any loader</option>
+          {#each loaders as l (l)}<option value={l}>{loaderName[l]}</option>{/each}
+        </select>
+      {/if}
+      <select bind:value={sort} aria-label="Sort by">
+        <option value="relevance">{provider === "curseforge" ? "Popular" : "Relevance"}</option>
+        <option value="downloads">Most downloaded</option>
+        <option value="follows">{provider === "curseforge" ? "Top rated" : "Most followed"}</option>
+        <option value="updated">Recently updated</option>
+        <option value="newest">Newest</option>
+      </select>
+    </div>
   </div>
 
   {#if cats.length}
@@ -276,12 +326,23 @@
   {/if}
 
   {#if isPack}
-    <p class="muted hint">A modpack installs as a new instance with everything it needs.</p>
+    <p class="muted hint">
+      A modpack installs as a new instance with everything it needs.{#if filterText}{" "}You get its newest stable version for {filterText}, or a beta if there is none.{/if}
+    </p>
+  {:else if inst && offTarget}
+    <p class="muted hint">
+      These filters differ from <b>{inst.name}</b> (Minecraft {inst.game_version}{instLoader ? `, ${loaderName[instLoader]}` : ""}), so some results may have no version that fits it.
+      <button class="ghost sm" onclick={followInstance}>Match {inst.name}</button>
+    </p>
   {:else if inst}
     <p class="muted hint">
       Showing what fits <b>{inst.name}</b>: Minecraft {inst.game_version}{kind === "mod" && inst.loader !== "vanilla" ? `, ${loaderName[inst.loader]}` : ""}.
       {#if modsBlocked}Mods need a mod loader; this instance is vanilla, so you can browse but not install mods.{/if}
     </p>
+  {/if}
+
+  {#if provider === "curseforge" && loader && !gameVersion}
+    <p class="muted hint">CurseForge only filters by loader when you also pick a Minecraft version.</p>
   {/if}
 
   {#if provider === "curseforge" && cfKey === false}
@@ -387,7 +448,7 @@
               {/if}
             </div>
           {:else}
-            <p class="muted">{inst && detail.hit.kind !== "modpack" ? `No version fits ${inst.name}.` : "No versions."}</p>
+            <p class="muted">{inst && !modsBlocked && detail.hit.kind !== "modpack" ? `No version fits ${inst.name}.` : filterText ? `No version for ${filterText}.` : "No versions."}</p>
           {/each}
         </div>
       {/if}
@@ -520,6 +581,17 @@
     background: transparent;
     padding: 9px 0;
     outline: none;
+  }
+  .filters {
+    display: flex;
+    gap: 10px;
+  }
+  .toolbar select.set {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .toolbar select.set option {
+    color: var(--text);
   }
   .hint {
     margin: 12px 0 0;

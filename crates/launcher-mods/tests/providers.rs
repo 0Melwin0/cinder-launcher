@@ -66,6 +66,48 @@ async fn modrinth_search_maps_hits_and_facets() {
 }
 
 #[tokio::test]
+async fn packs_filter_by_version_and_exact_loader() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/search"))
+        .and(query_param("facets", r#"[["project_type:modpack"],["versions:1.20.1"],["categories:quilt"]]"#))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "hits": [], "offset": 0, "total_hits": 0 })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/mods/search"))
+        .and(query_param("classId", "4471"))
+        .and(query_param("gameVersion", "1.20.1"))
+        .and(query_param("modLoaderType", "5"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [], "pagination": { "index": 0, "pageSize": 5, "resultCount": 0, "totalCount": 0 }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let q = SearchQuery { kind: ContentKind::Modpack, game_version: Some("1.20.1".into()), loader: Some("quilt".into()), limit: 5, ..Default::default() };
+    modrinth(&server).await.search(Provider::Modrinth, &q).await.unwrap();
+    CurseForge::with_base(launcher_providers::http_client(), &server.uri(), Some("test-key".into())).search(&q).await.unwrap();
+    // Modrinth sends a pack's versions for every loader.
+    let version = |id: &str, loader: &str| {
+        let mut v = mr_version(id, "pack", id, "release", json!([]), "2026-01-01");
+        v["loaders"] = json!([loader]);
+        v
+    };
+    Mock::given(method("GET"))
+        .and(path("/project/pack/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([version("a", "fabric"), version("b", "quilt")])))
+        .mount(&server)
+        .await;
+    let only = VersionFilter { game_version: None, loaders: vec!["quilt".into()] };
+    let found = modrinth(&server).await.versions(Provider::Modrinth, "pack", &only).await.unwrap();
+    assert_eq!(found.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["b"]);
+    // Resource packs have no loader.
+    assert!(ContentKind::ResourcePack.loader_filter("fabric").is_empty());
+}
+
+#[tokio::test]
 async fn plan_resolves_required_dependencies_and_prefers_releases() {
     let server = MockServer::start().await;
     mount_project(
