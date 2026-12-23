@@ -15,6 +15,9 @@ pub enum DownloadError {
         source: reqwest::Error,
     },
 
+    #[error("no answer from {url}")]
+    NoAnswer { url: String },
+
     #[error("hash mismatch for {}: expected {expected}, got {actual}", path.display())]
     HashMismatch {
         path: PathBuf,

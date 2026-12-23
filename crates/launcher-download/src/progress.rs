@@ -17,7 +17,7 @@ pub struct Progress {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ProgressSnapshot {
     pub total_files: u64,
-    /// Sum of known sizes; files without a known size do not contribute.
+    /// Bytes to fetch: known sizes, without files that turned out to be there already.
     pub expected_bytes: u64,
     pub downloaded_files: u64,
     pub skipped_files: u64,
@@ -57,7 +57,9 @@ impl Progress {
     pub fn file_downloaded(&self) {
         self.downloaded_files.fetch_add(1, Relaxed);
     }
-    pub(crate) fn file_skipped(&self) {
+    /// `size`: what `add_planned` counted for it, no longer expected.
+    pub(crate) fn file_skipped(&self, size: u64) {
+        self.expected_bytes.fetch_sub(size, Relaxed);
         self.skipped_files.fetch_add(1, Relaxed);
     }
     pub(crate) fn file_failed(&self) {
@@ -103,8 +105,36 @@ impl SpeedMeter {
         } else {
             self.bytes_per_sec * 0.7 + instant * 0.3
         };
+        // Halving forever never reaches zero.
+        if self.bytes_per_sec < 1.0 {
+            self.bytes_per_sec = 0.0;
+        }
         self.last_bytes = bytes;
         self.last_at = now;
         self.bytes_per_sec
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speed_reaches_zero_when_nothing_arrives() {
+        let mut m = SpeedMeter::new(0);
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(m.sample(1_000_000) > 1.0);
+        for _ in 0..100 {
+            m.sample(1_000_000);
+        }
+        assert_eq!(m.sample(1_000_000), 0.0);
+    }
+
+    #[test]
+    fn files_already_there_are_not_expected() {
+        let p = Progress::new();
+        p.add_planned(2, 700);
+        p.file_skipped(600);
+        assert_eq!((p.snapshot().expected_bytes, p.snapshot().finished_files()), (100, 1));
     }
 }

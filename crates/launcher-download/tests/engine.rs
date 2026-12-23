@@ -222,3 +222,29 @@ async fn host_key_is_sent_to_its_host_and_not_after_a_redirect_elsewhere() {
     let err = e.download(Job::new(format!("{}/locked", server.uri()), dir.path().join("g"))).await.unwrap_err();
     assert!(matches!(err, DownloadError::KeyNeeded { .. }), "{err}");
 }
+
+#[tokio::test]
+async fn silent_site_gives_way_to_its_mirror() {
+    let server = MockServer::start().await;
+    let slow = ResponseTemplate::new(200).set_body_bytes(b"late".to_vec()).set_delay(std::time::Duration::from_secs(20));
+    Mock::given(method("GET")).and(path("/down")).respond_with(slow).mount(&server).await;
+    Mock::given(method("GET")).and(path("/mirror")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"hello".to_vec())).mount(&server).await;
+    Mock::given(method("GET")).and(path("/broken")).respond_with(ResponseTemplate::new(503)).mount(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = EngineConfig {
+        mirror_patience: std::time::Duration::from_millis(200),
+        base_backoff: std::time::Duration::from_millis(1),
+        max_retries: 1,
+        ..Default::default()
+    };
+    let engine = Engine::new(cfg).unwrap();
+    let started = std::time::Instant::now();
+    let job = Job::new(format!("{}/down", server.uri()), dir.path().join("a")).mirror(format!("{}/mirror", server.uri()));
+    assert_eq!(engine.download(job).await.unwrap(), Outcome::Downloaded);
+    assert!(started.elapsed().as_secs() < 5);
+    assert_eq!(std::fs::read(dir.path().join("a")).unwrap(), b"hello");
+    // When both fail, the main address is the one to name.
+    let job = Job::new(format!("{}/broken", server.uri()), dir.path().join("b")).mirror(format!("{}/missing", server.uri()));
+    let err = engine.download(job).await.unwrap_err().to_string();
+    assert!(err.contains("503") && err.contains("/broken"), "{err}");
+}

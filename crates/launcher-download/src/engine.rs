@@ -35,6 +35,8 @@ pub struct EngineConfig {
     pub connect_timeout: Duration,
     /// Maximum time between two received chunks.
     pub read_timeout: Duration,
+    /// How long an address may take to start answering before a mirror is tried.
+    pub mirror_patience: Duration,
     pub user_agent: String,
     pub verify_existing: VerifyExisting,
 }
@@ -48,6 +50,7 @@ impl Default for EngineConfig {
             max_backoff: Duration::from_secs(30),
             connect_timeout: Duration::from_secs(10),
             read_timeout: Duration::from_secs(30),
+            mirror_patience: Duration::from_secs(5),
             user_agent: concat!("cinder-launcher/", env!("CARGO_PKG_VERSION")).to_string(),
             verify_existing: VerifyExisting::Hash,
         }
@@ -311,8 +314,8 @@ impl Inner {
                 self.global.file_downloaded();
             }
             Ok(Outcome::Skipped) => {
-                progress.file_skipped();
-                self.global.file_skipped();
+                progress.file_skipped(job.size.unwrap_or(0));
+                self.global.file_skipped(0);
             }
             Err(e) => {
                 tracing::warn!(dest = %job.dest.display(), error = %e, "download failed");
@@ -340,31 +343,47 @@ impl Inner {
         }
         let part = part_path(&job.dest);
 
-        let mut last_err = None;
-        for url in &job.urls {
-            for attempt in 0..=self.cfg.max_retries {
+        // Every round asks each address once, so a site that is down doesn't
+        // use up all retries before its mirror gets a turn.
+        let mut urls: Vec<&String> = job.urls.iter().collect();
+        let mut first_err: Option<(&String, DownloadError)> = None;
+        for attempt in 0..=self.cfg.max_retries {
+            let mut wait = None;
+            let mut left = Vec::new();
+            for &url in &urls {
+                // Only the first round is impatient: a slow site still gets its time.
+                let patience = (attempt == 0 && urls.len() > 1).then_some(self.cfg.mirror_patience);
                 let result = {
                     let _permit = self.permits.acquire().await.expect("semaphore never closed");
-                    self.attempt(url, job, &part, progress).await
+                    self.attempt(url, job, &part, progress, patience).await
                 };
-                match result {
+                let err = match result {
                     Ok(()) => return Ok(Outcome::Downloaded),
                     Err(AttemptError::Fatal(e)) => {
-                        tracing::debug!(%url, error = %e, "fatal, trying next mirror");
-                        last_err = Some(e);
-                        break;
+                        tracing::debug!(%url, error = %e, "fatal, not asking this address again");
+                        e
                     }
                     Err(AttemptError::Retry { err, after }) => {
                         tracing::debug!(%url, attempt, error = %err, "retryable failure");
-                        last_err = Some(err);
-                        if attempt < self.cfg.max_retries {
-                            tokio::time::sleep(after.unwrap_or_else(|| self.backoff(attempt))).await;
-                        }
+                        left.push(url);
+                        wait = wait.max(after);
+                        err
                     }
+                };
+                // Report the main address's problem; mirrors often just don't have the file.
+                if first_err.as_ref().is_none_or(|(u, _)| *u == url) {
+                    first_err = Some((url, err));
                 }
             }
+            urls = left;
+            if urls.is_empty() {
+                break;
+            }
+            if attempt < self.cfg.max_retries {
+                tokio::time::sleep(wait.unwrap_or_else(|| self.backoff(attempt))).await;
+            }
         }
-        Err(last_err.expect("at least one attempt was made"))
+        Err(first_err.expect("at least one attempt was made").1)
     }
 
     async fn is_valid(&self, job: &Job) -> bool {
@@ -434,7 +453,14 @@ impl Inner {
         unreachable!()
     }
 
-    async fn attempt(&self, url: &str, job: &Job, part: &Path, progress: &Progress) -> Result<(), AttemptError> {
+    async fn attempt(
+        &self,
+        url: &str,
+        job: &Job,
+        part: &Path,
+        progress: &Progress,
+        patience: Option<Duration>,
+    ) -> Result<(), AttemptError> {
         let io = |e| AttemptError::Fatal(DownloadError::io(part, e));
 
         let mut offset = match tokio::fs::metadata(part).await {
@@ -447,7 +473,14 @@ impl Inner {
             offset = 0;
         }
 
-        let resp = self.get(url, offset).await.map_err(|e| classify_network(url, e))?;
+        let answer = self.get(url, offset);
+        let resp = match patience {
+            None => answer.await,
+            Some(t) => tokio::time::timeout(t, answer)
+                .await
+                .map_err(|_| AttemptError::Retry { err: DownloadError::NoAnswer { url: url.into() }, after: Some(Duration::ZERO) })?,
+        }
+        .map_err(|e| classify_network(url, e))?;
         let status = resp.status();
 
         if status == StatusCode::RANGE_NOT_SATISFIABLE {

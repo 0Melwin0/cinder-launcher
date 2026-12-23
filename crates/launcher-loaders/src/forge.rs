@@ -221,17 +221,7 @@ fn path_str(p: &Path) -> String {
 }
 
 pub(crate) fn layout_jobs(layout: &Layout, libs: &[launcher_mc::ResolvedLibrary]) -> Vec<Job> {
-    libs.iter()
-        .filter_map(|lib| {
-            let url = lib.url.as_ref()?;
-            let mut job = Job::new(url, layout.library(&lib.path));
-            if let Some(sha1) = &lib.sha1 {
-                job = job.sha1(sha1);
-            }
-            job.size = lib.size;
-            Some(job)
-        })
-        .collect()
+    libs.iter().filter_map(|lib| launcher_mc::library_job(layout, lib)).collect()
 }
 
 /// What an installer asks for, after unpacking what it carries.

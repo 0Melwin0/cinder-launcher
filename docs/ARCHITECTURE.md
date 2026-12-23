@@ -280,3 +280,13 @@ process by its id and says so; it doesn't end it, since that would lose unsaved 
 
 `eula.txt` is only written after the player ticks the box for that server. New servers get an
 explicit `white-list` value, because Minecraft 26.x turns the whitelist on when it isn't set.
+
+### ADR-18: Maven Central stands in for loader sites
+
+Loader sites also host common libraries, and one site not answering for one file would stop an
+install. When a library's checksum is known, Maven Central is a second address for it: any
+source will do, since the file is checked. If the first address hasn't started to answer after
+5 seconds the second is tried; later rounds give both the full time, so slow sites still work.
+
+Loader installs run one at a time. Installer tools write to shared folders, and creating an
+instance and pressing Play right away asks for the same install twice.

@@ -130,6 +130,7 @@ pub struct Loaders {
     engine: Engine,
     installer: Installer,
     endpoints: Endpoints,
+    installing: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Loaders {
@@ -138,7 +139,7 @@ impl Loaders {
     }
 
     pub fn with_endpoints(engine: Engine, installer: Installer, endpoints: Endpoints) -> Self {
-        Self { engine, installer, endpoints }
+        Self { engine, installer, endpoints, installing: Default::default() }
     }
 
     fn layout(&self) -> &Layout {
@@ -178,6 +179,9 @@ impl Loaders {
             )));
         }
         let marker_path = self.marker_path(kind, game, version);
+        // One at a time: installer tools write shared files. Whoever waited
+        // finds the finished install below.
+        let installing = self.installing.lock().await;
         let known = if force { None } else { read_marker(&marker_path) };
         let id = match known.filter(|id| self.layout().version_json(id).is_file()) {
             Some(id) => id,
@@ -192,6 +196,7 @@ impl Loaders {
                 id
             }
         };
+        drop(installing);
         tracing::info!(loader = kind.slug(), %game, %version, %id, "installing loader profile");
         Ok(self.installer.install(&id, progress).await?)
     }

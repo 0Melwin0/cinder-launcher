@@ -167,20 +167,7 @@ impl Installer {
     }
 
     fn library_jobs(&self, libraries: &[crate::version::ResolvedLibrary]) -> Vec<Job> {
-        let mut jobs = Vec::new();
-        for lib in libraries {
-            let Some(url) = &lib.url else {
-                tracing::debug!(lib = %lib.coord.key(), "library has no download URL; it must already be present");
-                continue;
-            };
-            let mut job = Job::new(url, self.layout.library(&lib.path));
-            if let Some(sha1) = &lib.sha1 {
-                job = job.sha1(sha1);
-            }
-            job.size = lib.size;
-            jobs.push(job);
-        }
-        jobs
+        libraries.iter().filter_map(|lib| library_job(&self.layout, lib)).collect()
     }
 
     async fn install_vanilla(&self, id: &str, progress: Arc<Progress>) -> Result<Installed, InstallError> {
@@ -246,6 +233,30 @@ impl Installer {
             version,
         })
     }
+}
+
+const MAVEN_CENTRAL: &str = "https://repo1.maven.org/maven2";
+
+/// The download for a library, or `None` if it has no address and must
+/// already be there.
+///
+/// Loader sites also host common libraries that Maven Central has. When the
+/// checksum is known the source doesn't matter, so Central stands in if the
+/// loader's site is down.
+pub fn library_job(layout: &Layout, lib: &crate::version::ResolvedLibrary) -> Option<Job> {
+    let Some(url) = &lib.url else {
+        tracing::debug!(lib = %lib.coord.key(), "library has no download URL; it must already be present");
+        return None;
+    };
+    let mut job = Job::new(url, layout.library(&lib.path));
+    if let Some(sha1) = &lib.sha1 {
+        job = job.sha1(sha1);
+        if !url.starts_with("https://libraries.minecraft.net/") && !url.starts_with(MAVEN_CENTRAL) {
+            job = job.mirror(format!("{MAVEN_CENTRAL}/{}", lib.coord.path()));
+        }
+    }
+    job.size = lib.size;
+    Some(job)
 }
 
 fn absorb(summary: &mut InstallSummary, report: BatchReport) -> Result<(), InstallError> {

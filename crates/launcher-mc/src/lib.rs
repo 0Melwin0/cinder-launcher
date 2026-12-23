@@ -10,7 +10,7 @@ pub mod maven;
 pub mod rules;
 pub mod version;
 
-pub use install::{InstallError, InstallSummary, Installed, Installer};
+pub use install::{library_job, InstallError, InstallSummary, Installed, Installer};
 pub use layout::Layout;
 pub use manifest::{ManifestEntry, VersionManifest};
 pub use rules::Environment;

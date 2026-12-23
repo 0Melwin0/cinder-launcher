@@ -44,7 +44,7 @@
           <b>{t.title}</b>
           <span class="muted small">
             {#if t.state === "running"}
-              {t.finished_files} / {t.total_files} files · {bytes(t.bytes)}{t.expected_bytes ? ` of ~${bytes(t.expected_bytes)}` : ""} · {speed(t.speed_bps)}
+              {t.finished_files} / {t.total_files} files · {bytes(t.bytes)}{t.expected_bytes ? ` of ~${bytes(t.expected_bytes)}` : ""} · {speed(t.speed_bps) || (t.finished_files < t.total_files ? "waiting…" : "installing…")}
             {:else if t.state === "done"}
               {t.downloaded_files ? `${t.downloaded_files} downloaded, ${t.total_files - t.downloaded_files} already up to date` : `${t.total_files} files verified`} · {(t.elapsed_ms / 1000).toFixed(1)} s
             {:else}
