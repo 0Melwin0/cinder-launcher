@@ -4,10 +4,10 @@
   import Icon from "./Icon.svelte";
   import { app, go, type Route } from "../lib/store.svelte";
 
-  type Step = { route: "home" | "library" | "discover" | "downloads" | "accounts" | "settings"; title: string; text: string; spot: boolean };
+  type Step = { route: "home" | "library" | "discover" | "skins" | "downloads" | "accounts" | "settings"; title: string; text: string; spot: boolean };
   const steps: Step[] = [
     { route: "home", spot: false, title: "Welcome to Cinder", text: "Here's a quick look at where everything is. It takes about 20 seconds." },
-    { route: "accounts", spot: true, title: "Sign in here", text: "Add your Microsoft account to play online. You can also change your skin and cape here." },
+    { route: "accounts", spot: true, title: "Sign in here", text: "Add your Microsoft account to play online." },
     {
       route: "library",
       spot: true,
@@ -15,6 +15,7 @@
       text: "Each instance is its own Minecraft, with its own version, mods and worlds. Make one with New, or bring in a modpack file with Import pack. Open an instance to find its worlds, screenshots, servers and settings.",
     },
     { route: "discover", spot: true, title: "Find mods and modpacks", text: "Browse mods, resource packs, shaders and modpacks. Pick an instance at the top and you'll only see what fits it." },
+    { route: "skins", spot: true, title: "Skins and capes", text: "Try skins and capes on in 3D before you wear them. Skins you wear are saved, so you can go back to an old one." },
     { route: "downloads", spot: true, title: "Watch downloads", text: "Everything being installed shows up here, with its progress and speed." },
     { route: "settings", spot: true, title: "Make it yours", text: "Colours, backgrounds, memory, Java and more. To see this tour again, look under About." },
   ];

@@ -7,6 +7,7 @@ export type Route =
   | { name: "library" }
   | { name: "instance"; id: string; tab?: "overview" | "content" | "worlds" | "screenshots" | "servers" | "settings" | "logs" }
   | { name: "discover"; instanceId?: string }
+  | { name: "skins" }
   | { name: "downloads" }
   | { name: "accounts" }
   | { name: "settings" };

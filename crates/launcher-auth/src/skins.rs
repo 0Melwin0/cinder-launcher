@@ -60,17 +60,17 @@ fn variant<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SkinVariant, D::Err
 
 /// Check a skin file before uploading: a PNG, 64×64 or legacy 64×32.
 pub fn check_skin_png(bytes: &[u8]) -> Result<(), AuthError> {
-    let bad = |m: &str| AuthError::BadResponse { step: "skin file", detail: m.to_string() };
+    let bad = |m: &str| AuthError::Skin(m.to_string());
     if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
-        return Err(bad("this is not a PNG image"));
+        return Err(bad("This is not a PNG image"));
     }
     if bytes.len() > 1024 * 1024 {
-        return Err(bad("the image is too large for a skin"));
+        return Err(bad("The image is too large for a skin"));
     }
     let w = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
     let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
     if !(w == 64 && (h == 64 || h == 32)) {
-        return Err(bad(&format!("a skin must be 64×64 (or 64×32) pixels; this image is {w}×{h}")));
+        return Err(bad(&format!("A skin must be 64×64 (or 64×32) pixels; this image is {w}×{h}")));
     }
     Ok(())
 }

@@ -34,6 +34,7 @@ pub struct AppState {
     pub categories: std::sync::Mutex<std::collections::HashMap<String, Vec<launcher_providers::Category>>>,
     pub instances: Arc<InstanceManager>,
     pub accounts: Arc<Accounts>,
+    pub skins: launcher_auth::SkinLibrary,
     pub settings: Mutex<Settings>,
     pub settings_path: PathBuf,
     pub tasks: Tasks,
@@ -73,6 +74,7 @@ impl AppState {
             .build()
             .map_err(|e| e.to_string())?;
         let accounts = Accounts::new(layout.root().join("accounts.json"), Arc::new(KeyringStore::new(KEYRING_SERVICE)), http);
+        let skins = launcher_auth::SkinLibrary::new(layout.root().join("skins"));
         let loaders = launcher_loaders::Loaders::new(engine.clone(), installer.clone());
         Ok(Self {
             layout,
@@ -87,6 +89,7 @@ impl AppState {
             installer,
             instances: Arc::new(instances),
             accounts: Arc::new(accounts),
+            skins,
             settings: Mutex::new(settings),
             settings_path,
             tasks: Tasks::default(),

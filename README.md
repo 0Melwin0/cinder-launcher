@@ -34,8 +34,8 @@ browser in the background:
   show what will change first and keep the configs you edited and the mods you added.
   Export any instance as a pack.
 - **What's inside.** Each instance has tabs for its worlds (with one-click zip backups
-  and restore), screenshots and server list (with live status). Signed-in accounts can
-  change their skin and cape.
+  and restore), screenshots and server list (with live status). A Skins tab shows
+  skins and capes on a 3D character before you wear them, and keeps your old skins.
 - **Yours to shape.** Pick any accent colour, a background tone (charcoal, graphite,
   slate or black), corner roundness, interface size and spacing, or put a video behind
   it all. Give instances an icon from a set of glyphs or your own image. Settings are

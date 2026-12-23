@@ -11,6 +11,7 @@
   import Discover from "./pages/Discover.svelte";
   import Downloads from "./pages/Downloads.svelte";
   import Accounts from "./pages/Accounts.svelte";
+  import Skins from "./pages/Skins.svelte";
   import Settings from "./pages/Settings.svelte";
   import { api, errorText } from "./lib/api";
   import { app, go, init, runningCount, type Route } from "./lib/store.svelte";
@@ -45,6 +46,7 @@
     { route: "home", label: "Home", icon: "home" },
     { route: "library", label: "Library", icon: "library" },
     { route: "discover", label: "Discover", icon: "compass" },
+    { route: "skins", label: "Skins", icon: "shirt" },
     { route: "downloads", label: "Downloads", icon: "download" },
     { route: "accounts", label: "Accounts", icon: "user" },
     { route: "settings", label: "Settings", icon: "settings" },
@@ -88,6 +90,7 @@
           {:else if app.route.name === "library"}<Library />
           {:else if app.route.name === "instance"}<InstancePage id={app.route.id} tab={app.route.tab} />
           {:else if app.route.name === "discover"}{#key app.route.instanceId}<Discover instanceId={app.route.instanceId} />{/key}
+          {:else if app.route.name === "skins"}<Skins />
           {:else if app.route.name === "downloads"}<Downloads />
           {:else if app.route.name === "accounts"}<Accounts />
           {:else if app.route.name === "settings"}<Settings />

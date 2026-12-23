@@ -41,6 +41,9 @@ pub enum AuthError {
         #[source]
         source: std::io::Error,
     },
+    /// A skin picture or the saved skins couldn't be used.
+    #[error("{0}")]
+    Skin(String),
     #[error("unexpected response during {step}: {detail}")]
     BadResponse { step: &'static str, detail: String },
 }

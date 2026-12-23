@@ -1,9 +1,7 @@
-//! What's inside an instance (worlds and backups, screenshots, servers) and
-//! the skins and capes of signed-in accounts.
+//! What's inside an instance: worlds and backups, screenshots, servers.
 
 use crate::content::instance;
 use crate::state::AppState;
-use launcher_auth::{SkinVariant, Wardrobe};
 use launcher_saves::{Backup, Screenshot, Server, ServerStatus, World};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -156,33 +154,4 @@ pub async fn servers_save(state: S<'_>, instance_id: String, servers: Vec<Server
 #[tauri::command]
 pub async fn server_ping(address: String) -> Res<ServerStatus> {
     launcher_saves::ping(&address).await.map_err(|e| e.to_string())
-}
-
-// ---- skins ----------------------------------------------------------------
-
-#[tauri::command]
-pub async fn account_wardrobe(state: S<'_>, id: String) -> Res<Wardrobe> {
-    state.accounts.wardrobe(&id).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn account_upload_skin(state: S<'_>, id: String, path: String, variant: SkinVariant) -> Res<Wardrobe> {
-    let bytes = tokio::fs::read(&path).await.map_err(|e| format!("{path}: {e}"))?;
-    state.accounts.upload_skin(&id, bytes, variant).await.map_err(|e| e.to_string())
-}
-
-/// Wear a skin the profile already has (keeps its image, changes the model).
-#[tauri::command]
-pub async fn account_set_skin_url(state: S<'_>, id: String, url: String, variant: SkinVariant) -> Res<Wardrobe> {
-    state.accounts.set_skin_url(&id, &url, variant).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn account_reset_skin(state: S<'_>, id: String) -> Res<Wardrobe> {
-    state.accounts.reset_skin(&id).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn account_set_cape(state: S<'_>, id: String, cape: Option<String>) -> Res<Wardrobe> {
-    state.accounts.set_cape(&id, cape.as_deref()).await.map_err(|e| e.to_string())
 }

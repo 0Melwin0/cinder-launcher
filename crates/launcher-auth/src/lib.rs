@@ -9,12 +9,14 @@ mod accounts;
 mod error;
 mod msa;
 mod secrets;
+mod skin_library;
 mod skins;
 
 pub use accounts::{Account, Accounts, AuthSession};
 pub use error::{AuthError, XboxError};
 pub use msa::{DeviceCode, Endpoints, MinecraftLogin, MsTokens, MsaClient, Profile, SCOPE};
 pub use secrets::{KeyringStore, MemoryStore, SecretStore};
+pub use skin_library::{SavedSkin, SkinLibrary};
 pub use skins::{check_skin_png, Cape, Skin, SkinVariant, Wardrobe};
 
 /// Cinder's own Azure app, approved by Mojang for Minecraft services. Not a

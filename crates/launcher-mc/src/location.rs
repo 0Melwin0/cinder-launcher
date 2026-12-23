@@ -24,9 +24,9 @@ const INDEX_FILES: [&str; 3] = ["launcher.db", "launcher.db-wal", "launcher.db-s
 /// Everything else the launcher keeps in its data folder. Only these are moved
 /// and deleted; other files someone put there are left alone. A new top-level
 /// file or folder must be added here.
-const OWNED: [&str; 15] = [
+const OWNED: [&str; 16] = [
     "accounts.json", "assets", "backgrounds", "cache", "instances", "libraries", "meta", "natives", "runtimes", "settings.json",
-    "store", "tmp", "trash", "versions", MARKER,
+    "skins", "store", "tmp", "trash", "versions", MARKER,
 ];
 
 #[derive(Debug, thiserror::Error)]

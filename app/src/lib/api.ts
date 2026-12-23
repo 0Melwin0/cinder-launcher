@@ -471,6 +471,17 @@ export interface ServerStatus {
   icon: string | null;
 }
 export type SkinVariant = "classic" | "slim";
+export interface SavedSkin {
+  id: string;
+  name: string;
+  variant: SkinVariant;
+  added_at: number;
+  last_worn: number | null;
+  /** Where Mojang serves it from, once worn. */
+  texture: string | null;
+  /** Data URL. */
+  image: string;
+}
 export interface Wardrobe {
   id: string;
   name: string;
@@ -572,8 +583,14 @@ export const api = {
   saveServers: (instanceId: string, servers: Server[]) => invoke<void>("servers_save", { instanceId, servers }),
   pingServer: (address: string) => invoke<ServerStatus>("server_ping", { address }),
   wardrobe: (id: string) => invoke<Wardrobe>("account_wardrobe", { id }),
-  uploadSkin: (id: string, path: string, variant: SkinVariant) => invoke<Wardrobe>("account_upload_skin", { id, path, variant }),
-  setSkinUrl: (id: string, url: string, variant: SkinVariant) => invoke<Wardrobe>("account_set_skin_url", { id, url, variant }),
+  /** Wear a skin from the library. */
+  wearSkin: (id: string, skin: string) => invoke<Wardrobe>("account_wear_skin", { id, skin }),
+  skins: () => invoke<SavedSkin[]>("skins_list"),
+  addSkins: (paths: string[]) => invoke<string | null>("skins_add", { paths }),
+  updateSkin: (skin: string, change: { name?: string; variant?: SkinVariant }) => invoke<void>("skins_update", { skin, ...change }),
+  removeSkin: (skin: string) => invoke<void>("skins_remove", { skin }),
+  /** A Mojang skin or cape picture as a data URL. */
+  skinTexture: (url: string) => invoke<string>("skins_texture", { url }),
   resetSkin: (id: string) => invoke<Wardrobe>("account_reset_skin", { id }),
   setCape: (id: string, cape: string | null) => invoke<Wardrobe>("account_set_cape", { id, cape }),
 };

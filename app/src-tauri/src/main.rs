@@ -8,6 +8,7 @@ mod data_folder;
 mod game;
 mod packs;
 mod settings;
+mod skins;
 mod state;
 mod tasks;
 
@@ -118,11 +119,15 @@ fn main() {
             contents::servers_list,
             contents::servers_save,
             contents::server_ping,
-            contents::account_wardrobe,
-            contents::account_upload_skin,
-            contents::account_set_skin_url,
-            contents::account_reset_skin,
-            contents::account_set_cape,
+            skins::skins_list,
+            skins::skins_add,
+            skins::skins_update,
+            skins::skins_remove,
+            skins::skins_texture,
+            skins::account_wardrobe,
+            skins::account_wear_skin,
+            skins::account_reset_skin,
+            skins::account_set_cape,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start the application");

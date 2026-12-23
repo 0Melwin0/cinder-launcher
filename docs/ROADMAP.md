@@ -99,6 +99,7 @@ and post-exit commands were not run in a full game launch.
 - [x] Screenshots: gallery with a viewer; open, show in folder, delete to the trash
 - [x] Servers: edit the multiplayer list (unknown fields in `servers.dat` are kept), live status ping
 - [x] Skins and capes for signed-in accounts: upload (64×64 PNG, classic or slim arms), switch arms, reset, choose or hide a cape
+- [x] Skins tab: try skins and capes on in 3D (plain WebGL, no 3D library), and a library in `<data>/skins` that keeps every skin an account is seen wearing. Clicked through in the app with Mojang's account answers faked; wearing one on a real account isn't tried yet
 
 Verified live: Fabulously Optimized 15.0.0-beta.6 installed from Modrinth (50 files in
 1.9 s), then updated to 15.0.0 after editing a config, disabling a mod and adding one:

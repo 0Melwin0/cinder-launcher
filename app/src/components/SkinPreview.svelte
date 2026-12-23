@@ -1,13 +1,18 @@
 <script lang="ts">
-  // Front view of a Minecraft skin, cut from the skin texture with CSS (the
-  // texture comes from textures.minecraft.net; nothing is read back from it).
+  // Front view of a Minecraft skin, cut from the picture (a data URL) with CSS.
+  import { hatIsEmpty } from "../lib/skin3d";
+
   let { url, slim = false, scale = 6 }: { url: string; slim?: boolean; scale?: number } = $props();
 
   // Old 64×32 skins have no separate left limbs: those mirror the right ones.
   let legacy = $state(false);
+  let hat = $state(true);
   $effect(() => {
     const img = new Image();
-    img.onload = () => (legacy = img.naturalHeight === 32);
+    img.onload = () => {
+      legacy = img.naturalHeight === 32;
+      hat = !hatIsEmpty(img);
+    };
     img.src = url;
   });
 
@@ -21,8 +26,8 @@
       { x: 4, y: 20, w: 4, h: 12, at: [4, 20] }, // right leg
       legacy ? { x: 44, y: 20, w: arm, h: 12, at: [12, 8], flip: true } : { x: 36, y: 52, w: arm, h: 12, at: [12, 8] }, // left arm
       legacy ? { x: 4, y: 20, w: 4, h: 12, at: [8, 20], flip: true } : { x: 20, y: 52, w: 4, h: 12, at: [8, 20] }, // left leg
-      { x: 40, y: 8, w: 8, h: 8, at: [4, 0], overlay: true }, // hat
     ];
+    if (hat) list.push({ x: 40, y: 8, w: 8, h: 8, at: [4, 0], overlay: true });
     if (!legacy) {
       list.push(
         { x: 20, y: 36, w: 8, h: 12, at: [4, 8], overlay: true }, // jacket
