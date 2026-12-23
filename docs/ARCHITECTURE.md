@@ -36,6 +36,7 @@ crates/
   launcher-cli        headless driver used for validation and benchmarks                 [implemented]
   launcher-java       Java runtime discovery + Mojang runtime download                   [implemented]
   launcher-auth       Microsoft -> Xbox -> XSTS -> Minecraft auth, keyring token storage [implemented]
+  launcher-server     dedicated servers: settings, player lists, console, EULA         [implemented]
   launcher-instance   instance model, isolation, clone, SQLite index                     [implemented]
   launcher-loaders    Fabric / Quilt / Forge / NeoForge installers                       [implemented]
   launcher-providers  Modrinth + CurseForge clients, unified search model                [implemented]
@@ -254,3 +255,28 @@ After an import, files are looked up by hash on Modrinth and, with a key, CurseF
 the rest the jar itself is the source: name, authors, description, website and picture.
 `content.json` is read and written under a lock per instance, since listing (which hashes)
 and recording happen at the same time.
+
+### ADR-17: A server is stored as an instance
+
+Servers live in `<data>/servers` with the same `instance.json`, `minecraft/` folder and
+index code as instances, in an index of their own. Everything that manages mods works on
+them unchanged, and they never show up in the library. `server.json` holds what is ours
+(the instance to join with, the process id); everything else stays in the server's own
+files, changed in place so unknown settings and comments survive.
+
+Vanilla jars and Fabric/Quilt libraries are shared between servers. Forge and NeoForge
+servers are installed by their own installer into the server's folder, because their start
+arguments use paths relative to it.
+
+The console is the only control channel: no RCON port or password. Its lines tell us when
+the server is ready, who is playing and when a save is finished. While a server runs, player
+lists change through commands, because it keeps them in memory and would overwrite the files.
+A live backup turns saving off, flushes, waits for "Saved the game", copies, and turns saving
+back on.
+
+A server must not run unattended without its console, so closing the window is held back until
+the servers have stopped. If Cinder itself dies, the next start recognises the leftover
+process by its id and says so; it doesn't end it, since that would lose unsaved progress.
+
+`eula.txt` is only written after the player ticks the box for that server. New servers get an
+explicit `white-list` value, because Minecraft 26.x turns the whitelist on when it isn't set.

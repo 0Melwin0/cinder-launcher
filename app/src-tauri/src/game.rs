@@ -28,9 +28,9 @@ struct StateEvent<'a> {
 }
 
 #[derive(Clone, Serialize)]
-struct LogEvent<'a> {
-    id: &'a str,
-    lines: Vec<LogView>,
+pub struct LogEvent<'a> {
+    pub id: &'a str,
+    pub lines: Vec<LogView>,
 }
 
 #[derive(Clone, Serialize)]
@@ -65,7 +65,7 @@ pub enum LaunchAs {
     Offline(String),
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
@@ -144,22 +144,16 @@ pub fn loader_of(loader: &Loader) -> Option<(LoaderKind, &str)> {
     }
 }
 
-/// Everything an instance needs before it can start: the game version, a
-/// Java that can run it, and its mod loader. Each step shows as a task.
-/// With `repair`, files are hashed and the loader installer runs again.
-pub async fn prepare_instance(
+/// The Java to run a version with, downloaded if needed (shown as a task).
+pub async fn pick_java(
     app: &AppHandle,
     state: &AppState,
-    inst: &launcher_instance::Instance,
-    repair: bool,
-) -> Result<(Installed, std::path::PathBuf), String> {
-    let id = inst.config.id.as_str();
-    let vanilla = install_version(app, state, id, &inst.config.game_version, repair).await?;
-
-    let (component, required) = vanilla
-        .version
-        .java_version
-        .as_ref()
+    id: &str,
+    own: &launcher_instance::JavaSettings,
+    game_version: &str,
+    wanted: Option<&launcher_mc::version::JavaVersion>,
+) -> Result<std::path::PathBuf, String> {
+    let (component, required) = wanted
         .map(|j| (j.component.clone(), j.major_version))
         .unwrap_or_else(|| ("jre-legacy".into(), 8));
     // Instance Java, else the global Java if it is new enough, else the
@@ -169,7 +163,7 @@ pub async fn prepare_instance(
         (!g.is_empty()).then(|| std::path::PathBuf::from(g))
     };
     let global_java = match global_java {
-        Some(g) if inst.config.java.path.is_none() => match probe(&g).await {
+        Some(g) if own.path.is_none() => match probe(&g).await {
             Ok(info) if info.major >= required => Some(g),
             Ok(info) => {
                 tracing::info!(java = %g.display(), have = info.major, required, "global Java too old for this version, using the managed runtime");
@@ -179,7 +173,7 @@ pub async fn prepare_instance(
         },
         _ => None,
     };
-    let java = match inst.config.java.path.clone().or(global_java) {
+    let java = match own.path.clone().or(global_java) {
         Some(p) => p,
         None => {
             let (task, progress) = state.tasks.start(format!("Java runtime {component}"), Some(id.to_string()));
@@ -195,9 +189,26 @@ pub async fn prepare_instance(
     if info.major < required {
         return Err(format!(
             "Minecraft {} needs Java {required} or newer; the selected Java is {}.",
-            inst.config.game_version, info.version
+            game_version, info.version
         ));
     }
+    Ok(java)
+}
+
+/// Everything an instance needs before it can start: the game version, a
+/// Java that can run it, and its mod loader. Each step shows as a task.
+/// With `repair`, files are hashed and the loader installer runs again.
+pub async fn prepare_instance(
+    app: &AppHandle,
+    state: &AppState,
+    inst: &launcher_instance::Instance,
+    repair: bool,
+) -> Result<(Installed, std::path::PathBuf), String> {
+    let id = inst.config.id.as_str();
+    let vanilla = install_version(app, state, id, &inst.config.game_version, repair).await?;
+
+    let c = &inst.config;
+    let java = pick_java(app, state, id, &c.java, &c.game_version, vanilla.version.java_version.as_ref()).await?;
 
     let Some((kind, version)) = loader_of(&inst.config.loader) else {
         return Ok((vanilla, java));
@@ -220,7 +231,7 @@ pub async fn prepare_instance(
     Ok((result?, java))
 }
 
-pub async fn launch(app: AppHandle, state: Arc<AppState>, id: String, launch_as: LaunchAs) -> Result<(), String> {
+pub async fn launch(app: AppHandle, state: Arc<AppState>, id: String, launch_as: LaunchAs, join: Option<(String, u16)>) -> Result<(), String> {
     if state.moving.load(std::sync::atomic::Ordering::SeqCst) {
         return Err("The data folder is being moved. Wait until that's done.".into());
     }
@@ -236,7 +247,7 @@ pub async fn launch(app: AppHandle, state: Arc<AppState>, id: String, launch_as:
     state.running.lock().unwrap().insert(id.clone(), RunningGame { started_at: now(), stop: None });
     emit_state(&app, &id, GameState::Preparing);
 
-    let result = run(&app, &state, &id, &inst, launch_as).await;
+    let result = run(&app, &state, &id, &inst, launch_as, join).await;
     state.running.lock().unwrap().remove(&id);
     if let Err(e) = &result {
         emit_state(&app, &id, GameState::Failed { error: e.clone() });
@@ -250,6 +261,7 @@ async fn run(
     id: &str,
     inst: &launcher_instance::Instance,
     launch_as: LaunchAs,
+    join: Option<(String, u16)>,
 ) -> Result<(), String> {
     // Identity first: a sign-in problem should not wait for downloads.
     let session = resolve_session(state, launch_as).await?;
@@ -290,6 +302,7 @@ async fn run(
         wrapper: launcher_launch::split_command(&wrapper),
         env,
         session,
+        join,
         launcher_name: "cinder-launcher".into(),
         launcher_version: env!("CARGO_PKG_VERSION").into(),
     };

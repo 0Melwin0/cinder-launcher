@@ -93,6 +93,12 @@ fn read_world(dir: &Path, folder: String) -> World {
     }
 }
 
+/// One world by its path, if there is one.
+pub fn world_at(dir: &Path) -> Option<World> {
+    let name = dir.file_name()?.to_str()?.to_string();
+    (dir.join("level.dat").is_file() || dir.join("level.dat_old").is_file()).then(|| read_world(dir, name))
+}
+
 /// Every world, most recently played first.
 pub fn list_worlds(game_dir: &Path) -> Vec<World> {
     let saves = game_dir.join("saves");
@@ -113,7 +119,7 @@ fn now_secs() -> u64 {
 }
 
 /// `YYYY-MM-DD_HH-MM-SS` (UTC) for file names, without a date library.
-pub(crate) fn stamp(secs: u64) -> String {
+pub fn stamp(secs: u64) -> String {
     let days = (secs / 86400) as i64;
     let rem = secs % 86400;
     // Howard Hinnant's civil-from-days.
@@ -132,8 +138,13 @@ pub(crate) fn stamp(secs: u64) -> String {
 /// Zip a world into `backups_dir/<folder>/<folder> <date>.zip`. Entries are
 /// stored under the world's folder name. `session.lock` is left out.
 pub fn backup_world(game_dir: &Path, folder: &str, backups_dir: &Path) -> Result<Backup, SavesError> {
+    backup_world_in(&game_dir.join("saves"), folder, backups_dir)
+}
+
+/// The same for a world directly inside `parent` (a server's folder).
+pub fn backup_world_in(parent: &Path, folder: &str, backups_dir: &Path) -> Result<Backup, SavesError> {
     check_name(folder)?;
-    let src = game_dir.join("saves").join(folder);
+    let src = parent.join(folder);
     if !src.is_dir() {
         return Err(SavesError::Invalid(format!("there is no world called {folder}")));
     }
@@ -208,10 +219,14 @@ pub fn list_backups(backups_dir: &Path, world: Option<&str>) -> Vec<Backup> {
 /// Put a backup back. The world as it is now is backed up first, so a restore
 /// can itself be undone. Returns that safety backup, if one was made.
 pub fn restore_backup(game_dir: &Path, backups_dir: &Path, world: &str, file: &str) -> Result<Option<Backup>, SavesError> {
+    restore_backup_in(&game_dir.join("saves"), backups_dir, world, file)
+}
+
+/// The same for a world directly inside `saves` (a server's folder).
+pub fn restore_backup_in(saves: &Path, backups_dir: &Path, world: &str, file: &str) -> Result<Option<Backup>, SavesError> {
     check_name(world)?;
     check_name(file)?;
     let zip_path = backups_dir.join(world).join(file);
-    let saves = game_dir.join("saves");
     let staging = saves.join(format!(".restore-{}", now_secs()));
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| SavesError::io(&staging, e))?;
@@ -245,7 +260,7 @@ pub fn restore_backup(game_dir: &Path, backups_dir: &Path, world: &str, file: &s
         return Err(e);
     }
     let target = saves.join(world);
-    let safety = if target.exists() { Some(backup_world(game_dir, world, backups_dir)?) } else { None };
+    let safety = if target.exists() { Some(backup_world_in(saves, world, backups_dir)?) } else { None };
     if target.exists() {
         std::fs::remove_dir_all(&target).map_err(|e| SavesError::io(&target, e))?;
     }

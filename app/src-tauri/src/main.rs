@@ -7,6 +7,7 @@ mod contents;
 mod data_folder;
 mod game;
 mod packs;
+mod servers;
 mod settings;
 mod skins;
 mod state;
@@ -14,7 +15,7 @@ mod tasks;
 
 use std::sync::Arc;
 use std::time::Instant;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 fn main() {
     let started = Instant::now();
@@ -39,6 +40,15 @@ fn main() {
             tracing::info!(data = %state.layout.root().display(), setup_ms = started.elapsed().as_millis() as u64, "core ready");
             app.manage(Arc::new(state));
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Quitting would leave servers behind with nobody at the console.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if servers::any_running(&window.state::<Arc<state::AppState>>()) {
+                    api.prevent_close();
+                    let _ = window.emit("close-blocked", ());
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_ready,
@@ -122,6 +132,30 @@ fn main() {
             contents::servers_list,
             contents::servers_save,
             contents::server_ping,
+            servers::servers_all,
+            servers::servers_states,
+            servers::server_details,
+            servers::server_suggest,
+            servers::server_mod_sides,
+            servers::server_create,
+            servers::server_update,
+            servers::server_accept_eula,
+            servers::server_delete,
+            servers::server_open,
+            servers::server_make_client,
+            servers::server_repair,
+            servers::server_start,
+            servers::server_command,
+            servers::server_stop,
+            servers::server_kill,
+            servers::servers_stop_and_quit,
+            servers::server_players,
+            servers::server_player,
+            servers::server_backups,
+            servers::server_backup,
+            servers::server_restore,
+            servers::server_backup_delete,
+            servers::server_new_world,
             skins::skins_list,
             skins::skins_add,
             skins::skins_update,

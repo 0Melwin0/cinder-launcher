@@ -1,0 +1,14 @@
+[package]
+name = "launcher-server"
+description = "Dedicated server folders: settings, player lists, and what to copy from an instance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

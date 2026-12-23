@@ -105,6 +105,8 @@ pub struct SearchQuery {
     pub sort: SortBy,
     /// All of these categories (ids from [`Category::id`]).
     pub categories: Vec<String>,
+    /// Leave out mods that only work on players' computers (Modrinth only).
+    pub server: bool,
     pub offset: u32,
     /// Capped at 50 (both services' page limit).
     pub limit: u32,

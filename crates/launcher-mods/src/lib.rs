@@ -11,8 +11,10 @@
 
 pub mod meta;
 mod plan;
+mod sides;
 
 pub use meta::JarMeta;
+pub use sides::{sides, ModSide, Side};
 pub use plan::{apply, check_updates, identify, plan_install, Conflict, InstallPlan, PlannedFile, Target, Update};
 
 use launcher_providers::{ContentKind, Dependency, Provider};
@@ -25,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 /// Raised when more is read from jars, so remembered metadata is read again.
-const META_FORMAT: u32 = 2;
+const META_FORMAT: u32 = 3;
 
 pub const DISABLED_SUFFIX: &str = ".disabled";
 pub const KINDS: [ContentKind; 3] = [ContentKind::Mod, ContentKind::ResourcePack, ContentKind::ShaderPack];
@@ -106,6 +108,8 @@ pub struct InstalledItem {
     pub description: String,
     pub authors: String,
     pub homepage: Option<String>,
+    /// Its file says it only runs on players' computers.
+    pub client_only: bool,
     pub warnings: Vec<String>,
 }
 
@@ -226,6 +230,7 @@ impl ContentManager {
                     source: rec.source.clone(),
                     description: rec.meta.as_ref().map(|m| m.description.clone()).unwrap_or_default(),
                     authors: rec.meta.as_ref().map(|m| m.authors.clone()).unwrap_or_default(),
+                    client_only: rec.meta.as_ref().is_some_and(|m| m.client_only),
                     homepage: rec.meta.as_ref().and_then(|m| m.homepage.clone()),
                     warnings,
                 });

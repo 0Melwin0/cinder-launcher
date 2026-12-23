@@ -39,6 +39,9 @@ impl Modrinth {
         for c in q.categories.iter().filter(|c| !c.is_empty()).take(10) {
             facets.push(vec![format!("categories:{c}")]);
         }
+        if q.server {
+            facets.push(vec!["server_side:required".into(), "server_side:optional".into()]);
+        }
         let index = match q.sort {
             SortBy::Relevance => "relevance",
             SortBy::Downloads => "downloads",
@@ -188,6 +191,24 @@ impl Modrinth {
             .await?;
         Ok(list.into_iter().map(|p| (p.id, p.title, p.icon_url.filter(|u| !u.is_empty()))).collect())
     }
+
+    /// Whether projects run on servers: `Some(false)` for client-only ones,
+    /// `None` when their authors didn't say.
+    pub async fn projects_on_servers(&self, ids: &[String]) -> Result<Vec<(String, Option<bool>)>, ProviderError> {
+        let mut out = Vec::new();
+        for chunk in ids.chunks(100) {
+            let list: Vec<RawProject> = self.get(&format!("/projects?ids={}", enc(&serde_json::to_string(chunk).expect("serializable")))).await?;
+            out.extend(list.into_iter().map(|p| {
+                let on = match p.server_side.as_str() {
+                    "unsupported" => Some(false),
+                    "required" | "optional" => Some(true),
+                    _ => None,
+                };
+                (p.id, on)
+            }));
+        }
+        Ok(out)
+    }
 }
 
 fn project_type(kind: ContentKind) -> &'static str {
@@ -279,6 +300,8 @@ struct RawProject {
     categories: Vec<String>,
     #[serde(default)]
     project_type: String,
+    #[serde(default)]
+    server_side: String,
     source_url: Option<String>,
     issues_url: Option<String>,
     license: Option<RawLicense>,

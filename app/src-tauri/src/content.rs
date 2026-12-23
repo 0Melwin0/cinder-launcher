@@ -44,9 +44,10 @@ pub(crate) async fn providers(state: &AppState) -> &launcher_providers::Provider
     &state.providers
 }
 
+/// An instance or a server: both keep mods the same way.
 pub(crate) async fn instance(state: &Arc<AppState>, id: &str) -> Res<Instance> {
     let (s, id) = (state.clone(), id.to_string());
-    tokio::task::spawn_blocking(move || s.instances.get(&id).map_err(|e| e.to_string()))
+    tokio::task::spawn_blocking(move || s.instances.get(&id).or_else(|e| s.servers.get(&id).map_err(|_| e)).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -185,7 +186,14 @@ pub async fn content_versions(
 
 #[tauri::command]
 pub async fn content_list(state: S<'_>, instance_id: String) -> Res<Vec<InstalledItem>> {
-    list_items(&instance(&state, &instance_id).await?).await
+    let inst = instance(&state, &instance_id).await?;
+    let mut items = list_items(&inst).await?;
+    if inst.dir.starts_with(state.servers.root()) {
+        for i in items.iter_mut().filter(|i| i.client_only) {
+            i.warnings.push("Only for players' own game. On a server it does nothing, or stops it from starting.".into());
+        }
+    }
+    Ok(items)
 }
 
 /// What installing a project would do (files, dependencies, conflicts).

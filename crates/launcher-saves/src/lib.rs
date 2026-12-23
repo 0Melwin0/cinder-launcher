@@ -6,7 +6,9 @@ mod servers;
 mod worlds;
 
 pub use servers::{list_servers, ping, save_servers, Server, ServerStatus};
-pub use worlds::{backup_world, delete_backup, list_backups, list_worlds, restore_backup, trash_world, Backup, World};
+pub use worlds::{
+    backup_world, backup_world_in, delete_backup, list_backups, list_worlds, restore_backup, restore_backup_in, stamp, trash_world, world_at, Backup, World,
+};
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};

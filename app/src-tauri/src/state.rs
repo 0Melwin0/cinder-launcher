@@ -33,6 +33,11 @@ pub struct AppState {
     /// Discover categories, "provider:kind" -> list (fetched once per session).
     pub categories: std::sync::Mutex<std::collections::HashMap<String, Vec<launcher_providers::Category>>>,
     pub instances: Arc<InstanceManager>,
+    /// Local servers, stored the same way in their own folder.
+    pub servers: Arc<InstanceManager>,
+    pub servers_running: Mutex<HashMap<String, crate::servers::RunningServer>>,
+    /// One server is installed at a time.
+    pub server_installs: tokio::sync::Mutex<()>,
     pub accounts: Arc<Accounts>,
     pub skins: launcher_auth::SkinLibrary,
     pub settings: Mutex<Settings>,
@@ -68,6 +73,7 @@ impl AppState {
         let installer = Installer::new(engine.clone(), layout.clone(), env.clone());
         let instances = InstanceManager::open(layout.instances(), &layout.root().join("launcher.db"))
             .map_err(|e| e.to_string())?;
+        let servers = InstanceManager::open(layout.root().join("servers"), &layout.root().join("servers.db")).map_err(|e| e.to_string())?;
         let http = reqwest::Client::builder()
             .user_agent(concat!("cinder-launcher/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(30))
@@ -88,6 +94,9 @@ impl AppState {
             categories: Default::default(),
             installer,
             instances: Arc::new(instances),
+            servers: Arc::new(servers),
+            servers_running: Default::default(),
+            server_installs: Default::default(),
             accounts: Arc::new(accounts),
             skins,
             settings: Mutex::new(settings),

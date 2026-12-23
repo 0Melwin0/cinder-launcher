@@ -15,6 +15,7 @@ mod error;
 pub mod fabric;
 pub mod forge;
 pub mod processors;
+mod server;
 
 pub use error::LoaderError;
 

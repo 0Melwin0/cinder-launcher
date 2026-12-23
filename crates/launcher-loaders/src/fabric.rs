@@ -20,14 +20,14 @@ struct LoaderInfo {
     stable: Option<bool>,
 }
 
-fn base(loaders: &Loaders, kind: LoaderKind) -> String {
+pub(crate) fn base(loaders: &Loaders, kind: LoaderKind) -> String {
     match kind {
         LoaderKind::Fabric => format!("{}/v2", loaders.endpoints.fabric_meta),
         _ => format!("{}/v3", loaders.endpoints.quilt_meta),
     }
 }
 
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_ascii_alphanumeric() || "._-~".contains(c) { c.to_string() } else { format!("%{:02X}", c as u32) })
         .collect()

@@ -20,13 +20,13 @@ const MARKER: &str = ".cinder-moving";
 const SUBFOLDER: &str = "Cinder Launcher";
 /// The instance index: rebuilt from the instance folders, and full of absolute
 /// paths, so it is never copied.
-const INDEX_FILES: [&str; 3] = ["launcher.db", "launcher.db-wal", "launcher.db-shm"];
+const INDEX_FILES: [&str; 6] = ["launcher.db", "launcher.db-wal", "launcher.db-shm", "servers.db", "servers.db-wal", "servers.db-shm"];
 /// Everything else the launcher keeps in its data folder. Only these are moved
 /// and deleted; other files someone put there are left alone. A new top-level
 /// file or folder must be added here.
-const OWNED: [&str; 16] = [
+const OWNED: [&str; 17] = [
     "accounts.json", "assets", "backgrounds", "cache", "instances", "libraries", "meta", "natives", "runtimes", "settings.json",
-    "skins", "store", "tmp", "trash", "versions", MARKER,
+    "servers", "skins", "store", "tmp", "trash", "versions", MARKER,
 ];
 
 #[derive(Debug, thiserror::Error)]

@@ -20,6 +20,7 @@ launcher-mods.workspace = true
 launcher-providers.workspace = true
 launcher-modpacks.workspace = true
 launcher-saves.workspace = true
+launcher-server.workspace = true
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"

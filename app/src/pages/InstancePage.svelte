@@ -6,6 +6,7 @@
   import PlayButton from "../components/PlayButton.svelte";
   import Icon from "../components/Icon.svelte";
   import Modal from "../components/Modal.svelte";
+  import NewServerDialog from "../components/NewServerDialog.svelte";
   import ContentTab from "../components/ContentTab.svelte";
   import WorldsTab from "../components/WorldsTab.svelte";
   import ScreenshotsTab from "../components/ScreenshotsTab.svelte";
@@ -200,6 +201,7 @@
 
   // ---- actions ----
   let cloneOpen = $state(false);
+  let serverOpen = $state(false);
   let cloneName = $state("");
   let deleteOpen = $state(false);
 
@@ -283,6 +285,7 @@
         <button onclick={() => api.openInstanceFolder(id)}><Icon name="folder" size={16} /> Open folder</button>
         <button onclick={repair} disabled={inst.busy}><Icon name="wrench" size={16} /> Verify & repair files</button>
         <button onclick={() => { cloneName = `${inst!.config.name} (copy)`; cloneOpen = true; }}><Icon name="copy" size={16} /> Copy</button>
+        <button onclick={() => (serverOpen = true)}><Icon name="server" size={16} /> Make a server</button>
         <button onclick={() => (exportOpen = true)}><Icon name="upload" size={16} /> Export as modpack</button>
         <button class="danger-ghost" onclick={() => (deleteOpen = true)}><Icon name="trash" size={16} /> Delete</button>
       </div>
@@ -409,6 +412,7 @@
   {/if}
 </div>
 
+{#if serverOpen}<NewServerDialog instanceId={id} onclose={() => (serverOpen = false)} />{/if}
 {#if cloneOpen}
   <Modal title="Copy instance" onclose={() => (cloneOpen = false)} width={420}>
     <p class="muted">Copies worlds, settings, mods and resource packs. Logs are not copied.</p>

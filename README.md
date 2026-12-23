@@ -34,6 +34,9 @@ browser in the background:
   Prism Launcher export, with the memory the pack recommends. Updates
   show what will change first and keep the configs you edited and the mods you added.
   Export any instance as a pack.
+- **Your own servers.** Run Minecraft servers on your computer: vanilla or modded, from
+  scratch or from one of your instances, with client-only mods left out. Live console,
+  player lists, world backups while people play, and a button to join.
 - **What's inside.** Each instance has tabs for its worlds (with one-click zip backups
   and restore), screenshots and server list (with live status). A Skins tab shows
   skins and capes on a 3D character before you wear them, and keeps your old skins.
@@ -120,6 +123,10 @@ cargo run --release -p launcher-cli -- pack update --dir <folder>
 cargo run --release -p launcher-cli -- pack export --dir <folder> --out mine.mrpack --name Mine --game 26.3 --loader fabric:0.20.1 --include config
 cargo run --release -p launcher-cli -- saves worlds --game-dir <folder>\minecraft
 ```
+
+The Servers tab hosts real servers: vanilla, Fabric, Quilt, Forge and NeoForge. Starting one
+needs your own acceptance of the [Minecraft EULA](https://aka.ms/MinecraftEULA), asked for
+each server.
 
 ```powershell
 cargo test --workspace

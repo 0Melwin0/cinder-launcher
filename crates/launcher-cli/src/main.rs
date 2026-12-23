@@ -851,6 +851,7 @@ async fn main() -> anyhow::Result<()> {
 
             let game_dir = game_dir.unwrap_or_else(|| layout.instances().join(&installed.version.id));
             let opts = LaunchOptions {
+                join: None,
                 game_dir: game_dir.clone(),
                 java: java_path,
                 min_memory_mb: Some(512),

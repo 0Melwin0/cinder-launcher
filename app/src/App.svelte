@@ -11,6 +11,9 @@
   import Discover from "./pages/Discover.svelte";
   import Downloads from "./pages/Downloads.svelte";
   import Accounts from "./pages/Accounts.svelte";
+  import Servers from "./pages/Servers.svelte";
+  import ServerPage from "./pages/ServerPage.svelte";
+  import QuitDialog from "./components/QuitDialog.svelte";
   import Skins from "./pages/Skins.svelte";
   import Settings from "./pages/Settings.svelte";
   import { api, errorText } from "./lib/api";
@@ -45,13 +48,15 @@
   const nav: { route: Route["name"]; label: string; icon: string }[] = [
     { route: "home", label: "Home", icon: "home" },
     { route: "library", label: "Library", icon: "library" },
+    { route: "servers", label: "Servers", icon: "server" },
     { route: "discover", label: "Discover", icon: "compass" },
     { route: "skins", label: "Skins", icon: "shirt" },
     { route: "downloads", label: "Downloads", icon: "download" },
     { route: "accounts", label: "Accounts", icon: "user" },
     { route: "settings", label: "Settings", icon: "settings" },
   ];
-  const activeNav = $derived(app.route.name === "instance" ? "library" : app.route.name);
+  const activeNav = $derived(app.route.name === "instance" ? "library" : app.route.name === "server" ? "servers" : app.route.name);
+  const serversUp = $derived(Object.values(app.serverStates).filter((s) => s.phase).length);
   const downloads = $derived(runningCount());
   const defaultAccount = $derived(app.accounts.accounts.find((a) => a.id === app.accounts.default_id));
 </script>
@@ -66,6 +71,7 @@
           <Icon name={n.icon} size={18} />
           <span>{n.label}</span>
           {#if n.route === "downloads" && downloads}<span class="count">{downloads}</span>{/if}
+          {#if n.route === "servers" && serversUp}<span class="count" title="Running">{serversUp}</span>{/if}
           {#if n.route === "library" && app.recent.length}<span class="count dim">{app.recent.length}</span>{/if}
         </button>
       {/each}
@@ -84,11 +90,13 @@
     {#if fatal}
       <div class="page"><div class="card pad error">Failed to start: {fatal}</div></div>
     {:else if ready}
-      {#key app.route.name === "instance" ? `i:${app.route.id}` : app.route.name}
+      {#key app.route.name === "instance" ? `i:${app.route.id}` : app.route.name === "server" ? `s:${app.route.id}` : app.route.name}
         <div class="route">
           {#if app.route.name === "home"}<Home />
           {:else if app.route.name === "library"}<Library />
           {:else if app.route.name === "instance"}<InstancePage id={app.route.id} tab={app.route.tab} />
+          {:else if app.route.name === "servers"}<Servers />
+          {:else if app.route.name === "server"}<ServerPage id={app.route.id} />
           {:else if app.route.name === "discover"}{#key app.route.instanceId}<Discover instanceId={app.route.instanceId} />{/key}
           {:else if app.route.name === "skins"}<Skins />
           {:else if app.route.name === "downloads"}<Downloads />
@@ -103,6 +111,7 @@
 
 {#if app.newInstanceOpen}<NewInstanceDialog />{/if}
 {#if app.tourOpen}<Tour />{/if}
+{#if app.quitOpen}<QuitDialog />{/if}
 <Toasts />
 
 <style>

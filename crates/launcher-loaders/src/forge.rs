@@ -152,16 +152,7 @@ pub(crate) async fn install(
     let abs = |p: &Path| std::path::absolute(p).map_err(|e| LoaderError::io(p, e));
     let layout = Layout::new(abs(l.layout().root())?);
     let java = &abs(java)?;
-    let (_, rel) = installer_coord(kind, game, version);
-    let base = match kind {
-        LoaderKind::Forge => format!("{}/", l.endpoints.forge_maven),
-        _ => format!("{}/releases/", l.endpoints.neoforge_maven),
-    };
-    let installer = layout.library(&rel);
-    if let Err(e) = l.engine.download(Job::new(format!("{base}{rel}"), &installer)).await {
-        let e = LoaderError::from(e);
-        return Err(if e.is_not_found() { not_available() } else { e });
-    }
+    let installer = std::path::absolute(fetch_installer(l, kind, game, version).await?).map_err(|e| LoaderError::io(layout.root(), e))?;
 
     // Unpack (blocking zip work).
     let work = layout.root().join("tmp").join(format!("installer-{}-{}", kind.slug(), std::process::id()));
@@ -206,11 +197,30 @@ pub(crate) async fn install(
     result
 }
 
+/// Download (or reuse) the installer jar.
+pub(crate) async fn fetch_installer(l: &Loaders, kind: LoaderKind, game: &str, version: &str) -> Result<std::path::PathBuf, LoaderError> {
+    let (_, rel) = installer_coord(kind, game, version);
+    let base = match kind {
+        LoaderKind::Forge => format!("{}/", l.endpoints.forge_maven),
+        _ => format!("{}/releases/", l.endpoints.neoforge_maven),
+    };
+    let installer = l.layout().library(&rel);
+    if let Err(e) = l.engine.download(Job::new(format!("{base}{rel}"), &installer)).await {
+        let e = LoaderError::from(e);
+        return Err(if e.is_not_found() {
+            LoaderError::NotAvailable { loader: kind.name(), version: version.into(), game: game.into() }
+        } else {
+            e
+        });
+    }
+    Ok(installer)
+}
+
 fn path_str(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-fn layout_jobs(layout: &Layout, libs: &[launcher_mc::ResolvedLibrary]) -> Vec<Job> {
+pub(crate) fn layout_jobs(layout: &Layout, libs: &[launcher_mc::ResolvedLibrary]) -> Vec<Job> {
     libs.iter()
         .filter_map(|lib| {
             let url = lib.url.as_ref()?;

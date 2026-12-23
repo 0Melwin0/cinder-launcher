@@ -116,6 +116,8 @@ pub async fn data_folder_change(app: AppHandle, state: S<'_>, path: PathBuf, exi
     }
     let result = if !state.running.lock().unwrap().is_empty() {
         Err("Close the running game first.".to_string())
+    } else if crate::servers::any_running(&state) {
+        Err("Stop the running server first.".to_string())
     } else if state.tasks.any_running() {
         Err("Wait for the downloads to finish first.".to_string())
     } else {

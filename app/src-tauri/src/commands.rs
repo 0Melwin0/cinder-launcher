@@ -86,7 +86,14 @@ pub async fn categories(state: S<'_>) -> Res<Vec<String>> {
 #[tauri::command]
 pub async fn sync_instances(app: AppHandle, state: S<'_>) -> Res<()> {
     let s = state.inner().clone();
-    let stats = blocking(move || s.instances.sync().map_err(|e| e.to_string())).await?;
+    let stats = blocking(move || {
+        let servers = s.servers.sync().map_err(|e| e.to_string())?;
+        let mut all = s.instances.sync().map_err(|e| e.to_string())?;
+        all.updated += servers.updated;
+        all.removed += servers.removed;
+        Ok(all)
+    })
+    .await?;
     if stats.updated > 0 || stats.removed > 0 {
         let _ = app.emit("instances-changed", ());
     }
@@ -336,11 +343,11 @@ pub async fn list_versions(state: S<'_>, snapshots: bool) -> Res<Vec<VersionView
 // ---- play -----------------------------------------------------------------
 
 #[tauri::command]
-pub async fn launch_instance(app: AppHandle, state: S<'_>, id: String, launch_as: Option<LaunchAs>) -> Res<()> {
+pub async fn launch_instance(app: AppHandle, state: S<'_>, id: String, launch_as: Option<LaunchAs>, join: Option<(String, u16)>) -> Res<()> {
     let (app2, s) = (app.clone(), state.inner().clone());
     // Runs until the game exits; progress and errors arrive as events.
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = game::launch(app2, s, id.clone(), launch_as.unwrap_or_default()).await {
+        if let Err(e) = game::launch(app2, s, id.clone(), launch_as.unwrap_or_default(), join).await {
             tracing::warn!(instance = %id, error = %e, "launch failed");
         }
     });
@@ -665,18 +672,20 @@ pub async fn java_install(app: AppHandle, state: S<'_>, major: u32) -> Res<Strin
 pub async fn java_remove(state: S<'_>, path: PathBuf) -> Res<()> {
     let s = state.inner().clone();
     let root = s.layout.runtimes();
-    if !s.running.lock().unwrap().is_empty() || s.tasks.any_running() {
-        return Err("Close running games and wait for downloads to finish first.".into());
+    if !s.running.lock().unwrap().is_empty() || crate::servers::any_running(&s) || s.tasks.any_running() {
+        return Err("Close running games and servers and wait for downloads to finish first.".into());
     }
     if std::path::Path::new(&s.settings.lock().unwrap().java_path) == path {
         return Err("This is the Java for all instances. Choose another one, or Automatic, first.".into());
     }
     blocking(move || {
         let mut users = Vec::new();
-        for i in s.instances.list(&ListQuery::default()).map_err(|e| e.to_string())? {
-            let inst = s.instances.get(&i.id).map_err(|e| e.to_string())?;
-            if inst.config.java.path.as_deref() == Some(path.as_path()) {
-                users.push(inst.config.name);
+        for m in [&s.instances, &s.servers] {
+            for i in m.list(&ListQuery::default()).map_err(|e| e.to_string())? {
+                let inst = m.get(&i.id).map_err(|e| e.to_string())?;
+                if inst.config.java.path.as_deref() == Some(path.as_path()) {
+                    users.push(inst.config.name);
+                }
             }
         }
         if !users.is_empty() {

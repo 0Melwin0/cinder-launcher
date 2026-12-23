@@ -217,6 +217,68 @@ export interface LogLine {
   text: string;
 }
 
+// ---- local servers ----
+export interface ServerRow extends InstanceSummary {
+  port: number;
+}
+export type ServerPhase = "preparing" | "starting" | "running" | "stopping";
+export interface ServerState {
+  id: string;
+  /** null: not running. */
+  phase: ServerPhase | null;
+  started_at: number | null;
+  players: string[];
+  port: number | null;
+  error: string | null;
+}
+export interface ServerDetails {
+  config: InstanceConfig;
+  dir: string;
+  eula: boolean;
+  port: number;
+  properties: Record<string, string>;
+  world_folder: string;
+  world: World | null;
+  lan: string | null;
+  /** The instance the Join button starts. */
+  client: string | null;
+  system_memory_mb: number;
+  mod_count: number;
+}
+export interface ModSide {
+  filename: string;
+  title: string;
+  version: string;
+  side: "server" | "client" | "unknown";
+  reason: string;
+}
+export interface NewServer {
+  name: string;
+  game_version: string;
+  loader: { type: "vanilla" } | { type: LoaderKind; version: string };
+  memory_mb: number;
+  port: number;
+  eula: boolean;
+  op_me: boolean;
+  properties: Record<string, string>;
+  from: { instance_id: string; mods: string[]; configs: boolean; world: string | null } | null;
+}
+export interface ServerPatch {
+  name?: string;
+  memory_mb?: number;
+  jvm_args?: string;
+  java_path?: string;
+  client?: string;
+  properties?: Record<string, string>;
+}
+export interface PlayersView {
+  online: string[];
+  whitelist: string[];
+  ops: string[];
+  banned: string[];
+}
+export type PlayerAction = "allow" | "disallow" | "op" | "deop" | "ban" | "pardon" | "kick";
+
 export type LaunchAs = "default" | { account: string } | { offline: string };
 
 // ---- content (Modrinth / CurseForge) ----------------------------------------
@@ -230,6 +292,8 @@ export interface SearchQuery {
   loader?: string | null;
   sort: ContentSort;
   categories?: string[];
+  /** Leave out mods that only work on players' computers. */
+  server?: boolean;
   offset: number;
   limit: number;
 }
@@ -315,6 +379,7 @@ export interface InstalledItem {
   mod_id: string | null;
   icon_url: string | null;
   source: ContentSource | null;
+  client_only: boolean;
   /** What the file says about itself. */
   description: string;
   authors: string;
@@ -527,7 +592,34 @@ export const api = {
   setInstanceIcon: (id: string, path: string) => invoke<void>("set_instance_icon", { id, path }),
   instanceIcon: (id: string) => invoke<string | null>("instance_icon", { id }),
   listVersions: (snapshots: boolean) => invoke<VersionView[]>("list_versions", { snapshots }),
-  launch: (id: string, launchAs?: LaunchAs) => invoke<void>("launch_instance", { id, launchAs }),
+  /** `join`: a server's host and port to connect to right away. */
+  launch: (id: string, launchAs?: LaunchAs, join?: [string, number]) => invoke<void>("launch_instance", { id, launchAs, join }),
+  host: {
+    all: () => invoke<ServerRow[]>("servers_all"),
+    states: () => invoke<ServerState[]>("servers_states"),
+    details: (id: string) => invoke<ServerDetails>("server_details", { id }),
+    suggest: () => invoke<{ port: number; system_memory_mb: number }>("server_suggest"),
+    modSides: (instanceId: string) => invoke<ModSide[]>("server_mod_sides", { instanceId }),
+    create: (server: NewServer) => invoke<string>("server_create", { new: server }),
+    update: (id: string, patch: ServerPatch) => invoke<void>("server_update", { id, patch }),
+    acceptEula: (id: string) => invoke<void>("server_accept_eula", { id }),
+    delete: (id: string) => invoke<void>("server_delete", { id }),
+    open: (id: string, what: "properties" | "world" | "backups" | null = null) => invoke<void>("server_open", { id, what }),
+    makeClient: (id: string) => invoke<string>("server_make_client", { id }),
+    repair: (id: string) => invoke<void>("server_repair", { id }),
+    start: (id: string) => invoke<void>("server_start", { id }),
+    command: (id: string, command: string) => invoke<void>("server_command", { id, command }),
+    stop: (id: string) => invoke<void>("server_stop", { id }),
+    kill: (id: string) => invoke<void>("server_kill", { id }),
+    stopAllAndQuit: () => invoke<void>("servers_stop_and_quit"),
+    players: (id: string) => invoke<PlayersView>("server_players", { id }),
+    player: (id: string, action: PlayerAction, name: string) => invoke<void>("server_player", { id, action, name }),
+    backups: (id: string) => invoke<Backup[]>("server_backups", { id }),
+    backup: (id: string) => invoke<Backup>("server_backup", { id }),
+    restore: (id: string, file: string) => invoke<Backup | null>("server_restore", { id, file }),
+    deleteBackup: (id: string, file: string) => invoke<void>("server_backup_delete", { id, file }),
+    newWorld: (id: string, seed: string) => invoke<Backup>("server_new_world", { id, seed }),
+  },
   stop: (id: string) => invoke<boolean>("stop_instance", { id }),
   runningInstances: () => invoke<string[]>("running_instances"),
   gameLog: (id: string) => invoke<LogLine[]>("game_log", { id }),

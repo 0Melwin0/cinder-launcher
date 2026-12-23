@@ -1,11 +1,13 @@
 // App-wide reactive state. Pages read from here; backend events update it.
 import { listen } from "@tauri-apps/api/event";
-import { api, errorText, type AccountsView, type AppInfo, type GameState, type InstanceSummary, type LaunchAs, type Settings, type TaskView } from "./api";
+import { api, errorText, type AccountsView, type AppInfo, type GameState, type InstanceSummary, type LaunchAs, type ServerRow, type ServerState, type Settings, type TaskView } from "./api";
 
 export type Route =
   | { name: "home" }
   | { name: "library" }
   | { name: "instance"; id: string; tab?: "overview" | "content" | "worlds" | "screenshots" | "servers" | "settings" | "logs" }
+  | { name: "servers" }
+  | { name: "server"; id: string }
   | { name: "discover"; instanceId?: string }
   | { name: "skins" }
   | { name: "downloads" }
@@ -25,6 +27,12 @@ export const app = $state({
   accounts: { accounts: [], default_id: null, offline_allowed: false } as AccountsView,
   /** All instances, most recently played first (Home, sidebar counts). */
   recent: [] as InstanceSummary[],
+  /** Local servers. */
+  servers: [] as ServerRow[],
+  /** What each server is doing; missing = never started. */
+  serverStates: {} as Record<string, ServerState>,
+  /** The window was closed while servers run. */
+  quitOpen: false,
   /** Bumped whenever instances change; pages re-query on change. */
   instancesVersion: 0,
   tasks: [] as TaskView[],
@@ -49,7 +57,7 @@ export function go(route: Route) {
 }
 
 export async function refreshInstances() {
-  app.recent = await api.listInstances({ sort: "last_played" });
+  [app.recent, app.servers] = await Promise.all([api.listInstances({ sort: "last_played" }), api.host.all()]);
   app.instancesVersion++;
 }
 
@@ -82,11 +90,13 @@ export function gameState(id: string): GameState["state"] | "idle" {
   return s.state;
 }
 
-export async function play(inst: { id: string; name: string }, launchAs?: LaunchAs) {
+export const serverPhase = (id: string) => app.serverStates[id]?.phase ?? null;
+
+export async function play(inst: { id: string; name: string }, launchAs?: LaunchAs, join?: [string, number]) {
   if (gameState(inst.id) !== "idle") return;
   app.games[inst.id] = { id: inst.id, state: "preparing" };
   try {
-    await api.launch(inst.id, launchAs);
+    await api.launch(inst.id, launchAs, join);
   } catch (e) {
     app.games[inst.id] = { id: inst.id, state: "failed", error: errorText(e) };
     toast(errorText(e), "error");
@@ -115,7 +125,14 @@ export async function init() {
     if (s.state === "exited" && s.crashed) toast(`${name} crashed (exit code ${s.code}). Check the Logs tab.`, "error", 9000);
   });
 
+  await listen<ServerState>("server-state", (e) => {
+    app.serverStates[e.payload.id] = e.payload;
+    if (e.payload.error) toast(`${app.servers.find((s) => s.id === e.payload.id)?.name ?? "Server"}: ${e.payload.error}`, "error", 9000);
+  });
+  await listen("close-blocked", () => (app.quitOpen = true));
+
   await Promise.all([refreshInstances(), refreshAccounts()]);
+  for (const s of await api.host.states()) app.serverStates[s.id] = s;
   for (const id of await api.runningInstances()) app.games[id] = { id, state: "running", pid: null };
   kickTasks();
   // Pick up instances added or edited outside the app.

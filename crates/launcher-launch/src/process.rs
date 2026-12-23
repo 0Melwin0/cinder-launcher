@@ -16,6 +16,11 @@ pub struct GameProcess {
 }
 
 impl GameProcess {
+    /// The program's input, if it was started with a console (once).
+    pub fn take_stdin(&mut self) -> Option<tokio::process::ChildStdin> {
+        self.child.stdin.take()
+    }
+
     /// Wait for exit; the log file is complete when this returns.
     pub async fn wait(mut self) -> Result<ExitStatus, LaunchError> {
         let status = self
@@ -57,6 +62,7 @@ pub(crate) fn spawn(
     cmd: &LaunchCommand,
     log_path: &Path,
     sink: Option<mpsc::UnboundedSender<LogLine>>,
+    console: bool,
 ) -> Result<GameProcess, LaunchError> {
     if let Some(parent) = log_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| LaunchError::io(parent, e))?;
@@ -75,7 +81,7 @@ pub(crate) fn spawn(
         .args(&cmd.args)
         .envs(cmd.env.iter().map(|(k, v)| (k, v)))
         .current_dir(&cmd.cwd)
-        .stdin(Stdio::null())
+        .stdin(if console { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
@@ -159,6 +165,27 @@ async fn read_lines<R: AsyncRead + Unpin>(r: R, tx: mpsc::UnboundedSender<Raw>, 
 mod tests {
     use crate::LaunchCommand;
     use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn console_input_reaches_the_process() {
+        use tokio::io::AsyncWriteExt;
+        let dir = tempfile::tempdir().unwrap();
+        // Programs that print their input until it ends.
+        let (exe, args) = if cfg!(windows) { ("findstr", vec!["^".to_string()]) } else { ("cat", vec![]) };
+        let cmd = LaunchCommand::new(PathBuf::from(exe), args, dir.path().to_path_buf());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut p = cmd.spawn_with_console(&dir.path().join("console.log"), Some(tx)).unwrap();
+        let mut stdin = p.take_stdin().unwrap();
+        assert!(p.take_stdin().is_none());
+        stdin.write_all(b"say hi\nstop\n").await.unwrap();
+        drop(stdin);
+        assert!(p.wait().await.unwrap().success());
+        let mut got = vec![];
+        while let Some(l) = rx.recv().await {
+            got.push(l.text);
+        }
+        assert_eq!(got, ["say hi", "stop"]);
+    }
 
     #[tokio::test]
     async fn wrapper_and_env_reach_the_process() {

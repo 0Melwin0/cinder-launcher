@@ -49,7 +49,7 @@ pub struct PackPreview {
     system_memory_mb: u32,
 }
 
-fn system_memory_mb() -> u32 {
+pub(crate) fn system_memory_mb() -> u32 {
     let mut s = sysinfo::System::new();
     s.refresh_memory();
     (s.total_memory() / (1024 * 1024)) as u32

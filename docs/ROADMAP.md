@@ -119,5 +119,24 @@ covered by tests against a mock server). Known limits: when a pack update rename
 player had disabled, the new file arrives enabled. Servers reached only through a DNS SRV
 record show as offline in the status ping.
 
+## M6.7 — Local servers ✅
+- [x] Create a vanilla, Fabric, Quilt, Forge or NeoForge server, or one from an instance with its mods, settings and a copy of a world
+- [x] Client-only mods are sorted out by their own files and by Modrinth; the player sees why and can change it
+- [x] Start, stop (saves the world), force stop, live console with commands
+- [x] Mods, updates and Discover work on servers as on instances; Discover leaves client-only mods out (Modrinth)
+- [x] Settings, whitelist, operators, bans and kicks without editing files
+- [x] World backups while the server runs, restore, new world with a seed
+- [x] Join button: starts a matching instance and connects; makes one if needed
+- [x] Closing the app with servers running asks first, then saves and stops them
+- [ ] Paper and plugins, scheduled restarts, built-in tunnelling
+
+Verified live in the app: Fabric 1.21.1 made from an instance, vanilla 1.12.2 and 26.4.1,
+Quilt 1.20.1, NeoForge 1.21.1, Forge 1.12.2 and 1.20.1. Each was started, pinged, backed up
+while running and stopped. The real game joined 1.21.1 and 26.4.1 through the Join button.
+
+Not verified live: a signed-in account on a server that checks ownership, and visitors from
+outside the home. Known limits: a server that outlives a crash of Cinder has to be ended by
+hand; CurseForge doesn't say which mods are client-only.
+
 ## M7 — Advanced
 - [ ] Backups, crash-log analysis, log viewer, Java diagnostics, themes, plugin API, launch hooks

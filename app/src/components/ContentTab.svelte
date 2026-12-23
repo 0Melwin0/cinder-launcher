@@ -8,13 +8,16 @@
   import { go, toast } from "../lib/store.svelte";
   import { bytes } from "../lib/format";
 
-  let { id, vanilla }: { id: string; vanilla: boolean } = $props();
+  let { id, vanilla, server = false }: { id: string; vanilla: boolean; server?: boolean } = $props();
 
-  const groups: [ContentKind, string][] = [
+  const all: [ContentKind, string][] = [
     ["mod", "Mods"],
     ["resourcepack", "Resource packs"],
     ["shaderpack", "Shader packs"],
   ];
+
+  // Resource packs and shaders are up to each player.
+  const groups = $derived(server ? all.slice(0, 1) : all);
 
   let items = $state<InstalledItem[] | null>(null);
   let error = $state<string | null>(null);
@@ -150,7 +153,7 @@
         </div>
       </header>
       {#if kind === "mod" && vanilla}
-        <p class="muted small">This is a vanilla instance: mods need a mod loader (create a Fabric, Quilt, Forge or NeoForge instance).</p>
+        <p class="muted small">This is a vanilla {server ? "server" : "instance"}: mods need a mod loader (create a Fabric, Quilt, Forge or NeoForge one).</p>
       {:else if shown.every((i) => i.kind !== kind)}
         <p class="muted small">{filter ? "No matches." : "Nothing installed."}</p>
       {:else}

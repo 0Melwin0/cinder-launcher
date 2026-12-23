@@ -56,7 +56,13 @@
   let installed = $state(new Set<string>());
   let busy = $state(new Set<string>());
 
-  const inst = $derived(app.recent.find((i) => i.id === target) ?? null);
+  const isServer = $derived(app.servers.some((s) => s.id === target));
+  const inst = $derived(app.recent.find((i) => i.id === target) ?? app.servers.find((i) => i.id === target) ?? null);
+  // Servers take mods only.
+  const shownKinds = $derived(isServer ? kinds.filter(([k]) => k === "mod") : kinds);
+  $effect(() => {
+    if (isServer && kind !== "mod") kind = "mod";
+  });
   const modsBlocked = $derived(kind === "mod" && inst?.loader === "vanilla");
   // Modpacks install as their own instance, so the target instance doesn't filter them.
   const isPack = $derived(kind === "modpack");
@@ -119,6 +125,7 @@
         loader: loader || null,
         sort,
         categories: picked,
+        server: isServer,
         offset: append ? hits.length : 0,
         limit: PAGE,
       });
@@ -134,7 +141,7 @@
   }
   $effect(() => {
     // Re-search when any filter changes; typing is debounced.
-    void [provider, kind, sort, gameVersion, loader, cfKey, picked];
+    void [provider, kind, sort, gameVersion, loader, cfKey, picked, isServer];
     untrack(() => search());
   });
   function onInput() {
@@ -275,6 +282,13 @@
         {#each app.recent as i (i.id)}
           <option value={i.id}>{i.name} · {i.game_version} {loaderName[i.loader] ?? i.loader}</option>
         {/each}
+        {#if app.servers.length}
+          <optgroup label="Servers">
+            {#each app.servers as i (i.id)}
+              <option value={i.id}>{i.name} · {i.game_version} {loaderName[i.loader] ?? i.loader}</option>
+            {/each}
+          </optgroup>
+        {/if}
       </select>
     </label>
   </header>
@@ -286,7 +300,7 @@
       {/each}
     </div>
     <div class="seg">
-      {#each kinds as [k, label]}
+      {#each shownKinds as [k, label]}
         <button class={[{ on: kind === k }]} onclick={() => (kind = k)}>{label}</button>
       {/each}
     </div>
@@ -337,7 +351,8 @@
   {:else if inst}
     <p class="muted hint">
       Showing what fits <b>{inst.name}</b>: Minecraft {inst.game_version}{kind === "mod" && inst.loader !== "vanilla" ? `, ${loaderName[inst.loader]}` : ""}.
-      {#if modsBlocked}Mods need a mod loader; this instance is vanilla, so you can browse but not install mods.{/if}
+      {#if isServer && !modsBlocked}{provider === "modrinth" ? "Client-only mods are left out." : "CurseForge doesn't say which mods are client-only, so check before you add one."}{/if}
+      {#if modsBlocked}Mods need a mod loader; this {isServer ? "server" : "instance"} is vanilla, so you can browse but not install mods.{/if}
     </p>
   {/if}
 

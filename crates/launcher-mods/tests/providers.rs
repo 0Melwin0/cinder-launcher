@@ -311,3 +311,54 @@ fn listing_does_not_undo_what_is_recorded_meanwhile() {
     });
     assert!(cm().list(None).unwrap().iter().any(|i| i.title == "A mod"), "the match was lost");
 }
+
+#[tokio::test]
+async fn sorts_mods_for_a_server() {
+    let server = MockServer::start().await;
+    let project = |id: &str, side: &str| json!({ "id": id, "slug": id, "title": id, "server_side": side });
+    Mock::given(method("GET")).and(path("/projects")).respond_with(ResponseTemplate::new(200).set_body_json(json!([
+        project("CLIENT", "unsupported"), project("LIB", "unsupported"), project("BOTH", "optional"), project("HM", "unknown")
+    ]))).mount(&server).await;
+    let item = |name: &str, project: Option<&str>, needs: Option<&str>, client_only: bool| launcher_mods::InstalledItem {
+        kind: ContentKind::Mod,
+        filename: format!("{name}.jar"),
+        enabled: name != "off",
+        size: 1,
+        sha1: name.into(),
+        title: name.into(),
+        version: "1".into(),
+        mod_id: None,
+        icon_url: None,
+        source: project.map(|p| launcher_mods::Source {
+            provider: Provider::Modrinth,
+            project_id: p.into(),
+            version_id: "V".into(),
+            version_number: "1".into(),
+            title: name.into(),
+            icon_url: None,
+            dependencies: needs
+                .map(|n| launcher_providers::Dependency { project_id: Some(n.into()), version_id: None, kind: launcher_providers::DependencyKind::Required })
+                .into_iter()
+                .collect(),
+        }),
+        description: String::new(),
+        authors: String::new(),
+        homepage: None,
+        client_only,
+        warnings: vec![],
+    };
+    let items = [
+        item("minimap", Some("CLIENT"), None, false),
+        item("lib", Some("LIB"), None, false),
+        item("machines", Some("BOTH"), Some("LIB"), false),
+        item("handmade", None, None, false),
+        item("shader", Some("BOTH"), None, true),
+        item("quiet", Some("HM"), None, false),
+        item("off", Some("BOTH"), None, false),
+    ];
+    use launcher_mods::Side::*;
+    let got = launcher_mods::sides(&modrinth(&server).await, &items).await;
+    let sides: Vec<_> = got.iter().map(|m| (m.title.as_str(), m.side)).collect();
+    assert_eq!(sides, [("minimap", Client), ("lib", Server), ("machines", Server), ("handmade", Unknown), ("shader", Client), ("quiet", Unknown)]);
+    assert_eq!(got[1].reason, "machines needs it.");
+}

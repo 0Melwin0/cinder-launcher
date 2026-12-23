@@ -58,6 +58,8 @@ pub struct LaunchOptions {
     /// Extra environment variables for the game process.
     pub env: Vec<(String, String)>,
     pub session: Session,
+    /// Join this server (host, port) once the game has started.
+    pub join: Option<(String, u16)>,
     pub launcher_name: String,
     pub launcher_version: String,
 }
@@ -116,6 +118,11 @@ pub struct LaunchCommand {
 }
 
 impl LaunchCommand {
+    /// Any other Java program, such as a dedicated server.
+    pub fn new(java: PathBuf, args: Vec<String>, cwd: PathBuf) -> Self {
+        Self { java, args, cwd, wrapper: vec![], env: vec![], secrets: vec![] }
+    }
+
     /// The command line with access tokens replaced, safe to log or show.
     pub fn redacted(&self) -> Vec<String> {
         self.args
@@ -132,7 +139,13 @@ impl LaunchCommand {
 
     /// Start the game. Output goes to `log_path` and, decoded, to `sink`.
     pub fn spawn(&self, log_path: &Path, sink: Option<mpsc::UnboundedSender<LogLine>>) -> Result<GameProcess, LaunchError> {
-        process::spawn(self, log_path, sink)
+        process::spawn(self, log_path, sink, false)
+    }
+
+    /// Like [`spawn`](Self::spawn), but keep the program's input open for
+    /// [`GameProcess::take_stdin`].
+    pub fn spawn_with_console(&self, log_path: &Path, sink: Option<mpsc::UnboundedSender<LogLine>>) -> Result<GameProcess, LaunchError> {
+        process::spawn(self, log_path, sink, true)
     }
 }
 
@@ -157,6 +170,7 @@ pub async fn prepare(
 
     let mut env = env.clone();
     env.features.insert("has_custom_resolution".into(), opts.resolution.is_some());
+    env.features.insert("is_quick_play_multiplayer".into(), opts.join.is_some());
 
     // Classpath + natives.
     let libraries = version.resolve_libraries(&env);
@@ -236,6 +250,7 @@ pub async fn prepare(
         ("launcher_version", opts.launcher_version.clone()),
         ("resolution_width", width.to_string()),
         ("resolution_height", height.to_string()),
+        ("quickPlayMultiplayer", opts.join.as_ref().map(|(h, p)| format!("{h}:{p}")).unwrap_or_default()),
     ]);
 
     // JVM arguments.
@@ -279,6 +294,10 @@ pub async fn prepare(
         if let Some((w, h)) = opts.resolution {
             game.extend(["--width".into(), w.to_string(), "--height".into(), h.to_string()]);
         }
+    }
+    // Before 1.20 there is no quick play, but every version takes these two.
+    if let Some((host, port)) = opts.join.as_ref().filter(|_| !game.iter().any(|a| a == "--quickPlayMultiplayer")) {
+        game.extend(["--server".into(), host.clone(), "--port".into(), port.to_string()]);
     }
     if opts.fullscreen && !game.iter().any(|a| a == "--fullscreen") {
         game.push("--fullscreen".into());

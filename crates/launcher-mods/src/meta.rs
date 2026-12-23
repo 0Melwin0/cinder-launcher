@@ -22,6 +22,9 @@ pub struct JarMeta {
     /// Path of its picture inside the jar.
     #[serde(default)]
     pub icon: Option<String>,
+    /// Declares that it only runs on the client.
+    #[serde(default)]
+    pub client_only: bool,
 }
 
 pub fn read_jar_meta(path: &Path) -> Option<JarMeta> {
@@ -47,6 +50,7 @@ pub fn read_jar_meta(path: &Path) -> Option<JarMeta> {
             authors: names(&ql["metadata"]["contributors"]),
             homepage: link(ql["metadata"]["contact"]["homepage"].as_str()),
             icon: icon_path(&ql["metadata"]["icon"]),
+            client_only: j["minecraft"]["environment"] == "client",
             loaders: vec![],
         });
     }
@@ -60,6 +64,7 @@ pub fn read_jar_meta(path: &Path) -> Option<JarMeta> {
             authors: names(&j["authors"]),
             homepage: link(j["contact"]["homepage"].as_str()),
             icon: icon_path(&j["icon"]),
+            client_only: j["environment"] == "client",
             loaders: vec![],
         });
     }
@@ -96,6 +101,7 @@ pub fn read_jar_meta(path: &Path) -> Option<JarMeta> {
                     authors: names(if first["authorList"].is_array() { &first["authorList"] } else { &first["authors"] }),
                     homepage: link(first["url"].as_str()),
                     icon: icon_path(&first["logoFile"]),
+                    client_only: first["clientSideOnly"] == true,
                     loaders: vec![],
                 });
             }
@@ -219,6 +225,19 @@ fn toml_mod(text: &str) -> Option<JarMeta> {
         authors,
         homepage: link(get("displayURL").and_then(|v| v.as_str())),
         icon: Some(text("logoFile")).filter(|l| !l.is_empty()),
+        client_only: toml_client_only(&t, &text("modId")),
+    })
+}
+
+/// Forge's own flag, or needing the game or loader on the client side only.
+fn toml_client_only(t: &toml::Table, id: &str) -> bool {
+    if t.get("clientSideOnly").and_then(|v| v.as_bool()) == Some(true) {
+        return true;
+    }
+    let deps = t.get("dependencies").and_then(|d| d.get(id)).and_then(|d| d.as_array());
+    deps.into_iter().flatten().any(|d| {
+        let get = |k: &str| d.get(k).and_then(|v| v.as_str()).unwrap_or_default();
+        matches!(get("modId"), "minecraft" | "forge" | "neoforge") && get("side").eq_ignore_ascii_case("client")
     })
 }
 
@@ -305,6 +324,14 @@ mod tests {
         };
         assert_eq!((read("w.jar", true).loaders.len(), read("w.jar", true).authors.as_str()), (0, "A"));
         assert_eq!(read("old.jar", false).loaders, ["forge"]);
+    }
+
+    #[test]
+    fn knows_client_only_mods() {
+        let m = |t: &str| toml_mod(t).unwrap().client_only;
+        let dep = |id: &str, side: &str| format!("[[mods]]\nmodId=\"a\"\n[[dependencies.a]]\nmodId=\"{id}\"\nside=\"{side}\"\n");
+        assert!(m("clientSideOnly=true\n[[mods]]\nmodId=\"a\"\n") && m(&dep("minecraft", "CLIENT")));
+        assert!(!m(&dep("minecraft", "BOTH")) && !m(&dep("othermod", "CLIENT")));
     }
 
     #[test]
