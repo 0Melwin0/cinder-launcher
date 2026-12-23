@@ -4,12 +4,14 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import Icon from "../components/Icon.svelte";
   import Modal from "../components/Modal.svelte";
+  import PackInstallDialog from "../components/PackInstallDialog.svelte";
   import {
-    api,
+    CURSEFORGE_APPLY_URL, api,
     errorText,
     type ContentKind,
     type ContentSort,
     type InstallPlan,
+    type PackPreview,
     type Project,
     type ProjectVersion,
     type Provider,
@@ -25,6 +27,7 @@
     ["mod", "Mods"],
     ["resourcepack", "Resource packs"],
     ["shaderpack", "Shaders"],
+    ["modpack", "Modpacks"],
   ];
 
   let provider = $state<Provider>("modrinth");
@@ -54,6 +57,14 @@
 
   const inst = $derived(app.recent.find((i) => i.id === target) ?? null);
   const modsBlocked = $derived(kind === "mod" && inst?.loader === "vanilla");
+  // Modpacks install as their own instance, so the target instance doesn't filter them.
+  const isPack = $derived(kind === "modpack");
+  const filterBy = $derived(isPack ? null : inst);
+  let packJob = $state<{ pending: Promise<PackPreview>; title: string } | null>(null);
+  function installPack(h: SearchHit, version: string | null = null) {
+    detail = null;
+    packJob = { pending: api.packFetch(h.provider, h.id, version, h.title, h.icon_url), title: `Getting ${h.title}` };
+  }
 
   api.curseforgeStatus().then((s) => (cfKey = s.has_key)).catch(() => (cfKey = false));
 
@@ -72,8 +83,8 @@
       const page = await api.contentSearch(provider, {
         text,
         kind,
-        game_version: inst?.game_version ?? null,
-        loader: inst && inst.loader !== "vanilla" ? inst.loader : null,
+        game_version: filterBy?.game_version ?? null,
+        loader: filterBy && filterBy.loader !== "vanilla" ? filterBy.loader : null,
         sort,
         categories: picked,
         offset: append ? hits.length : 0,
@@ -194,7 +205,7 @@
     try {
       const [project, versions] = await Promise.all([
         api.contentProject(hit.provider, hit.id),
-        api.contentVersions(hit.provider, hit.id, hit.kind, modsBlocked ? null : target || null),
+        api.contentVersions(hit.provider, hit.id, hit.kind, modsBlocked || hit.kind === "modpack" ? null : target || null),
       ]);
       if (detail?.hit.id === hit.id) {
         detail.project = project;
@@ -264,7 +275,9 @@
     </div>
   {/if}
 
-  {#if inst}
+  {#if isPack}
+    <p class="muted hint">A modpack installs as a new instance with everything it needs.</p>
+  {:else if inst}
     <p class="muted hint">
       Showing what fits <b>{inst.name}</b>: Minecraft {inst.game_version}{kind === "mod" && inst.loader !== "vanilla" ? `, ${loaderName[inst.loader]}` : ""}.
       {#if modsBlocked}Mods need a mod loader; this instance is vanilla, so you can browse but not install mods.{/if}
@@ -276,12 +289,12 @@
       <Icon name="alert" size={32} />
       <h2>CurseForge needs an API key</h2>
       <p class="muted">
-        CurseForge only allows apps to use its API with a key, and keys may not be built into open-source apps. You can get a free
-        key from the CurseForge for Studios console and add it in Settings. Modrinth works without one.
+        CurseForge only allows apps to use its API with a key, and keys may not be built into open-source apps. Apply for
+        one with CurseForge's form; once they approve it, add it in Settings. Modrinth works without one.
       </p>
       <div class="row">
         <button class="primary" onclick={() => go({ name: "settings" })}>Open Settings</button>
-        <button onclick={() => api.openUrl("https://console.curseforge.com/")}><Icon name="external" size={15} /> CurseForge console</button>
+        <button onclick={() => api.openUrl(CURSEFORGE_APPLY_URL)}><Icon name="external" size={15} /> Apply for a key</button>
       </div>
     </div>
   {:else if error}
@@ -300,7 +313,9 @@
           </button>
           <div class="foot">
             <div class="chips">{#each h.categories.slice(0, 3) as c}<span class="chip">{c}</span>{/each}</div>
-            {#if installed.has(`${h.provider}:${h.id}`)}
+            {#if h.kind === "modpack"}
+              <button class="primary small-btn" onclick={() => installPack(h)}><Icon name="download" size={14} /> Install</button>
+            {:else if installed.has(`${h.provider}:${h.id}`)}
               <span class="installed"><Icon name="check" size={15} /> Installed</span>
             {:else}
               <button
@@ -365,15 +380,23 @@
                   {v.game_versions.slice(0, 6).join(", ")}{v.game_versions.length > 6 ? "…" : ""} · {v.loaders.join(", ")} · {ago(v.published)}
                 </div>
               </div>
-              <button disabled={!inst || modsBlocked} onclick={() => install(detail!.hit.provider, detail!.hit.kind, detail!.hit.id, detail!.hit.title, v.id)}>Install</button>
+              {#if detail.hit.kind === "modpack"}
+                <button onclick={() => installPack(detail!.hit, v.id)}>Install</button>
+              {:else}
+                <button disabled={!inst || modsBlocked} onclick={() => install(detail!.hit.provider, detail!.hit.kind, detail!.hit.id, detail!.hit.title, v.id)}>Install</button>
+              {/if}
             </div>
           {:else}
-            <p class="muted">{inst ? `No version fits ${inst.name}.` : "No versions."}</p>
+            <p class="muted">{inst && detail.hit.kind !== "modpack" ? `No version fits ${inst.name}.` : "No versions."}</p>
           {/each}
         </div>
       {/if}
     </div>
   </Modal>
+{/if}
+
+{#if packJob}
+  <PackInstallDialog pending={packJob.pending} title={packJob.title} onclose={() => (packJob = null)} />
 {/if}
 
 {#if plan}

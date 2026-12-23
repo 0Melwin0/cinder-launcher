@@ -120,13 +120,7 @@ pub async fn install_version(
     let (task, progress) = state.tasks.start(title, Some(instance_id.to_string()));
     let _ = app.emit("tasks-changed", ());
     let result = if repair {
-        let engine = launcher_download::Engine::with_client(
-            state.engine.client().clone(),
-            launcher_download::EngineConfig {
-                verify_existing: launcher_download::VerifyExisting::Hash,
-                ..state.engine.config().clone()
-            },
-        );
+        let engine = state.engine.with_verify(launcher_download::VerifyExisting::Hash);
         launcher_mc::Installer::new(engine, state.layout.clone(), state.env.clone())
             .install(version, progress)
             .await
@@ -227,6 +221,9 @@ pub async fn prepare_instance(
 }
 
 pub async fn launch(app: AppHandle, state: Arc<AppState>, id: String, launch_as: LaunchAs) -> Result<(), String> {
+    if state.moving.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("The data folder is being moved. Wait until that's done.".into());
+    }
     if state.running.lock().unwrap().contains_key(&id) {
         return Err("This instance is already running.".into());
     }

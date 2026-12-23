@@ -2,6 +2,7 @@
   import { listen } from "@tauri-apps/api/event";
   import Modal from "../components/Modal.svelte";
   import Icon from "../components/Icon.svelte";
+  import SkinDialog from "../components/SkinDialog.svelte";
   import { api, errorText, type DeviceCode } from "../lib/api";
   import { app, go, refreshAccounts, toast } from "../lib/store.svelte";
   import { relativeTime } from "../lib/format";
@@ -10,6 +11,7 @@
   let starting = $state(false);
   let loginError = $state<string | null>(null);
   let copied = $state(false);
+  let skinFor = $state<{ id: string; name: string } | null>(null);
 
   $effect(() => {
     refreshAccounts();
@@ -78,6 +80,7 @@
             <b>{a.name}</b>
             <span class="muted small">{a.id} · added {relativeTime(a.added_at)}{a.owns_game_entitlement ? "" : " · Game Pass / no store entitlement"}</span>
           </div>
+          <button class="ghost sm" onclick={() => (skinFor = { id: a.id, name: a.name })}><Icon name="user" size={14} /> Skin & cape</button>
           {#if a.id === app.accounts.default_id}<span class="pill">Default</span>{:else}<button class="ghost sm" onclick={() => api.setDefaultAccount(a.id)}>Make default</button>{/if}
           <button class="ghost icon" onclick={() => remove(a.id, a.name)} aria-label="Sign out"><Icon name="trash" size={16} /></button>
         </div>
@@ -111,6 +114,10 @@
       <div class="waiting muted"><Icon name="spinner" size={16} /> Waiting for you to finish in the browser…</div>
     {/if}
   </Modal>
+{/if}
+
+{#if skinFor}
+  <SkinDialog id={skinFor.id} name={skinFor.name} onclose={() => (skinFor = null)} />
 {/if}
 
 <style>

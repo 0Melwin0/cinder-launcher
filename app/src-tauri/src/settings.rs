@@ -9,8 +9,6 @@ pub struct Settings {
     /// Applied at next start (the connection pool is created once).
     pub max_concurrent_downloads: usize,
     pub default_max_memory_mb: u32,
-    /// Azure application (client) ID for Microsoft sign-in.
-    pub msa_client_id: String,
     /// Name used for offline play (only offered when allowed).
     pub offline_name: String,
     pub show_snapshots: bool,
@@ -63,6 +61,9 @@ pub struct Settings {
     // ---- downloads ----
     /// 0 = unlimited.
     pub speed_limit_kbps: u32,
+
+    /// The first-run tour has been shown.
+    pub tour_seen: bool,
 }
 
 impl Default for Settings {
@@ -70,7 +71,6 @@ impl Default for Settings {
         Self {
             max_concurrent_downloads: 32,
             default_max_memory_mb: 4096,
-            msa_client_id: std::env::var("LAUNCHER_MSA_CLIENT_ID").unwrap_or_default(),
             offline_name: "Player".into(),
             show_snapshots: false,
             library_view: "grid".into(),
@@ -96,6 +96,7 @@ impl Default for Settings {
             on_launch: "keep".into(),
             open_logs_on_launch: false,
             speed_limit_kbps: 0,
+            tour_seen: false,
         }
     }
 }
@@ -120,7 +121,6 @@ impl Settings {
     pub fn sanitized(mut self) -> Self {
         self.max_concurrent_downloads = self.max_concurrent_downloads.clamp(1, 128);
         self.default_max_memory_mb = self.default_max_memory_mb.clamp(512, 65536);
-        self.msa_client_id = self.msa_client_id.trim().to_string();
         self.offline_name = self.offline_name.trim().to_string();
         if self.library_view != "list" {
             self.library_view = "grid".into();

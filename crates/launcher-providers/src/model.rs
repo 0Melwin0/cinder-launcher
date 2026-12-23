@@ -34,6 +34,8 @@ pub enum ContentKind {
     Mod,
     ResourcePack,
     ShaderPack,
+    /// Installed as a new instance, never into an existing one.
+    Modpack,
 }
 
 impl ContentKind {
@@ -42,6 +44,7 @@ impl ContentKind {
             ContentKind::Mod => "mods",
             ContentKind::ResourcePack => "resourcepacks",
             ContentKind::ShaderPack => "shaderpacks",
+            ContentKind::Modpack => "modpacks",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -49,6 +52,7 @@ impl ContentKind {
             "mod" | "mods" => Some(Self::Mod),
             "resourcepack" | "resourcepacks" | "texturepack" => Some(Self::ResourcePack),
             "shader" | "shaders" | "shaderpack" | "shaderpacks" => Some(Self::ShaderPack),
+            "modpack" | "modpacks" | "pack" => Some(Self::Modpack),
             _ => None,
         }
     }
@@ -176,6 +180,9 @@ pub struct VersionFile {
     pub filename: String,
     pub size: u64,
     pub sha1: Option<String>,
+    /// Modrinth only; `.mrpack` files need it.
+    #[serde(default)]
+    pub sha512: Option<String>,
     pub primary: bool,
 }
 

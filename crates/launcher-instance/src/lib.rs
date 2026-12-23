@@ -33,6 +33,12 @@ pub enum InstanceError {
     Db(#[from] rusqlite::Error),
     #[error("instance '{0}' not found")]
     NotFound(String),
+    #[error("couldn't delete {}: another program is using a file in it. Close it and try again ({source})", path.display())]
+    InUse {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("instance name cannot be empty")]
     EmptyName,
 }
@@ -61,7 +67,6 @@ impl Instance {
 
 pub struct InstanceManager {
     root: PathBuf,
-    trash: PathBuf,
     index: Mutex<Index>,
 }
 
@@ -100,13 +105,14 @@ fn folder_name(name: &str) -> String {
 }
 
 impl InstanceManager {
-    /// `root` = instances folder, `db` = index database, `trash` = where deleted instances go.
-    pub fn open(root: impl Into<PathBuf>, db: &Path, trash: impl Into<PathBuf>) -> Result<Self, InstanceError> {
+    /// `root` = instances folder, `db` = index database.
+    pub fn open(root: impl Into<PathBuf>, db: &Path) -> Result<Self, InstanceError> {
         let root = root.into();
         std::fs::create_dir_all(&root).map_err(|e| InstanceError::io(&root, e))?;
+        finish_deletions(&root);
         let mut index = Index::open(db)?;
         index.sync(&root)?;
-        Ok(Self { root, trash: trash.into(), index: Mutex::new(index) })
+        Ok(Self { root, index: Mutex::new(index) })
     }
 
     pub fn root(&self) -> &Path {
@@ -221,19 +227,32 @@ impl InstanceManager {
         Ok(Instance { dir, config })
     }
 
-    /// Move an instance to the trash folder (recoverable until the trash is emptied).
-    pub fn delete(&self, id: &str) -> Result<PathBuf, InstanceError> {
+    /// Delete an instance and everything in it (worlds, mods, backups) for good.
+    ///
+    /// The folder is renamed first: that fails as a whole if another program
+    /// has a file open in it, so an instance is never left half deleted. If
+    /// erasing is interrupted after that, the next start finishes it.
+    pub fn delete(&self, id: &str) -> Result<(), InstanceError> {
         let inst = self.get(id)?;
-        std::fs::create_dir_all(&self.trash).map_err(|e| InstanceError::io(&self.trash, e))?;
         let name = inst.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let dest = self.trash.join(format!("{name}-{}", now()));
-        if std::fs::rename(&inst.dir, &dest).is_err() {
-            // Different volume: copy, then remove.
-            copy_dir(&inst.dir, &dest, &inst.dir)?;
-            std::fs::remove_dir_all(&inst.dir).map_err(|e| InstanceError::io(&inst.dir, e))?;
-        }
+        let doomed = self.root.join(format!("{DELETING_PREFIX}{}-{name}", now()));
+        std::fs::rename(&inst.dir, &doomed).map_err(|source| InstanceError::InUse { path: inst.dir.clone(), source })?;
         self.index.lock().unwrap().remove(id)?;
-        Ok(dest)
+        std::fs::remove_dir_all(&doomed).map_err(|e| InstanceError::io(&doomed, e))
+    }
+}
+
+/// Folders being deleted; never listed as instances.
+pub(crate) const DELETING_PREFIX: &str = ".deleting-";
+
+/// Finish deletions that were interrupted (crash, or a file still open).
+fn finish_deletions(root: &Path) {
+    for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(DELETING_PREFIX) {
+            if let Err(err) = std::fs::remove_dir_all(e.path()) {
+                tracing::warn!(dir = %e.path().display(), %err, "could not finish deleting an instance");
+            }
+        }
     }
 }
 

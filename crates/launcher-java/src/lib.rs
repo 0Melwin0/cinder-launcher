@@ -4,9 +4,11 @@
 mod discover;
 mod probe;
 mod runtime;
+mod temurin;
 
 pub use discover::{candidates, discover, JAVA_EXE};
 pub use probe::{parse_major, probe, JavaInstall};
+pub use temurin::{uninstall, JavaRelease, Temurin, ADOPTIUM_API};
 pub use runtime::{platform_key, InstalledRuntime, RuntimeManager, RUNTIMES_URL};
 
 use std::path::PathBuf;
@@ -21,6 +23,20 @@ pub enum JavaError {
     UnknownRuntime { component: String, platform: String },
     #[error("failed to download runtime file {}: {reason}", path.display())]
     RuntimeDownload { path: PathBuf, reason: String },
+    #[error("couldn't reach Adoptium for the Java download: {0}")]
+    Adoptium(String),
+    #[error("there is no Java {major} build for this computer")]
+    NoBuild { major: u32 },
+    #[error("the Java download can't be used: {0}")]
+    Archive(String),
+    #[error("{} is in use. Close any game that uses this Java and try again ({source})", path.display())]
+    InUse {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{} wasn't installed by Cinder, so Cinder won't remove it", .0.display())]
+    NotManaged(PathBuf),
     #[error(transparent)]
     Download(#[from] launcher_download::DownloadError),
     #[error("I/O error at {}: {source}", path.display())]

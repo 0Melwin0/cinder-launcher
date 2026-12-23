@@ -62,6 +62,13 @@ pub fn candidates(extra_roots: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
+/// The Java executable of one unpacked runtime (macOS nests it deeper).
+pub(crate) fn find_java(dir: &Path) -> Option<PathBuf> {
+    let mut out = Vec::new();
+    scan(dir, 3, &mut out);
+    out.into_iter().next()
+}
+
 /// Look for `bin/java` up to `depth` directory levels below `dir`.
 fn scan(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
     let exe = dir.join("bin").join(JAVA_EXE);
@@ -74,7 +81,9 @@ fn scan(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
     }
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
-        if e.file_type().is_ok_and(|t| t.is_dir()) {
+        // Dot folders are installs or removals in progress.
+        let hidden = e.file_name().to_string_lossy().starts_with('.');
+        if !hidden && e.file_type().is_ok_and(|t| t.is_dir()) {
             scan(&e.path(), depth - 1, out);
         }
     }

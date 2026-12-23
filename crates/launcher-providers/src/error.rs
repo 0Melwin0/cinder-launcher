@@ -19,7 +19,7 @@ pub enum ProviderError {
     RateLimited { service: &'static str, retry_after_secs: u64 },
     #[error("CurseForge needs an API key: add yours in Settings (or set LAUNCHER_CURSEFORGE_API_KEY)")]
     MissingApiKey,
-    #[error("CurseForge rejected the API key. Check that you copied the whole key from console.curseforge.com, and that it is active there")]
+    #[error("CurseForge refused this key. A key only works after CurseForge has approved your application (they email you). If yours is approved, check that you copied all of it")]
     BadApiKey,
     #[error("{0}")]
     Invalid(String),

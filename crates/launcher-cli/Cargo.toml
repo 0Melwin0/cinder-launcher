@@ -18,6 +18,8 @@ launcher-auth.workspace = true
 launcher-loaders.workspace = true
 launcher-mods.workspace = true
 launcher-providers.workspace = true
+launcher-modpacks.workspace = true
+launcher-saves.workspace = true
 reqwest.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 anyhow.workspace = true

@@ -2,7 +2,7 @@ use launcher_instance::*;
 use std::time::Instant;
 
 fn manager(dir: &tempfile::TempDir) -> InstanceManager {
-    InstanceManager::open(dir.path().join("instances"), &dir.path().join("launcher.db"), dir.path().join("trash")).unwrap()
+    InstanceManager::open(dir.path().join("instances"), &dir.path().join("launcher.db")).unwrap()
 }
 
 #[test]
@@ -77,9 +77,17 @@ fn clone_delete_and_play_time() {
     assert_eq!(base[0].play_time_secs, 60);
     assert_eq!(base[0].last_played, Some(1000));
 
-    let trashed = m.delete(&a.config.id).unwrap();
-    assert!(trashed.join("minecraft/saves/World/level.dat").exists());
+    // A read-only file must not stop it.
+    let ro = a.game_dir().join("mods/a.jar");
+    let mut perm = std::fs::metadata(&ro).unwrap().permissions();
+    perm.set_readonly(true);
+    std::fs::set_permissions(&ro, perm).unwrap();
+    m.delete(&a.config.id).unwrap();
+    // Nothing is left anywhere: only the copy and the index remain.
     assert!(!a.dir.exists());
+    let left: Vec<_> = std::fs::read_dir(m.root()).unwrap().flatten().map(|e| e.path()).collect();
+    assert_eq!(left, vec![c.dir.clone()]);
+    assert!(!dir.path().join("trash").exists());
     assert!(matches!(m.get(&a.config.id), Err(InstanceError::NotFound(_))));
 }
 
@@ -144,4 +152,35 @@ fn library_of_500_is_fast() {
     eprintln!("500 instances: cold open+list {cold:?}, search {search:?}");
     // Generous bound for debug builds on slow CI; real numbers are in the README.
     assert!(cold.as_millis() < 2000, "{cold:?}");
+}
+
+#[test]
+fn interrupted_delete_is_finished_on_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = manager(&dir);
+    let a = m.create("Half gone", "1.21.4", Loader::Vanilla).unwrap();
+    let doomed = m.root().join(".deleting-1-Half gone");
+    std::fs::rename(&a.dir, &doomed).unwrap();
+    m.sync().unwrap();
+    assert!(m.list(&ListQuery::default()).unwrap().is_empty(), "never listed again");
+    drop(m);
+    let m = manager(&dir);
+    assert!(!doomed.exists());
+    assert!(m.list(&ListQuery::default()).unwrap().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn delete_with_a_file_in_use_keeps_the_instance_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = manager(&dir);
+    let a = m.create("Busy", "1.21.4", Loader::Vanilla).unwrap();
+    std::fs::create_dir_all(a.game_dir().join("mods")).unwrap();
+    let f = a.game_dir().join("mods/open.jar");
+    let open = std::fs::File::create(&f).unwrap();
+    assert!(matches!(m.delete(&a.config.id), Err(InstanceError::InUse { .. })));
+    assert!(f.exists() && m.get(&a.config.id).is_ok());
+    drop(open);
+    m.delete(&a.config.id).unwrap();
+    assert!(!a.dir.exists());
 }

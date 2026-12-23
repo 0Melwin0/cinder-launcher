@@ -21,6 +21,9 @@ pub struct Target {
 
 impl Target {
     pub fn filter(&self, kind: ContentKind) -> Result<VersionFilter, ModsError> {
+        if kind == ContentKind::Modpack {
+            return Err(ModsError::Invalid("A modpack installs as its own instance, not into an existing one.".into()));
+        }
         let loaders = if kind.uses_loader() {
             let l = self
                 .loader

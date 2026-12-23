@@ -30,6 +30,12 @@ browser in the background:
   page, filtered to the instance you picked and by category, sorted by downloads,
   followers or rating. Install with every required dependency.
   Update everything with one button, including jars you added by hand.
+- **Modpacks.** Install Modrinth and CurseForge packs from Discover or a file. Updates
+  show what will change first and keep the configs you edited and the mods you added.
+  Export any instance as a pack.
+- **What's inside.** Each instance has tabs for its worlds (with one-click zip backups
+  and restore), screenshots and server list (with live status). Signed-in accounts can
+  change their skin and cape.
 - **Yours to shape.** Pick any accent colour, a background tone (charcoal, graphite,
   slate or black), corner roundness, interface size and spacing, or put a video behind
   it all. Give instances an icon from a set of glyphs or your own image. Settings are
@@ -43,8 +49,9 @@ browser in the background:
 - **Small and honest.** About 42 MB of memory and a 17 MB program. Mod files stay plain
   files in plain folders, and nothing is hidden in a database.
 - **Microsoft accounts.** Sign-in is built in, with tokens kept in the system keyring and
-  never written to a file. It needs an Azure app ID approved by Mojang before it works
-  for real; see [docs/AUTH_SETUP.md](docs/AUTH_SETUP.md).
+  never written to a file. Cinder's app ID is built in and approved by Mojang, so
+  there is nothing to set up. Forks need their own; see
+  [docs/AUTH_SETUP.md](docs/AUTH_SETUP.md).
 
 The name, the mark and the colours are explained in [docs/BRAND.md](docs/BRAND.md).
 For design decisions and API research see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
@@ -72,9 +79,9 @@ cargo run --release -p launcher-cli -- --help
 
 M0 (foundation) and M1 (launching vanilla) are done: download engine, version
 install/verify/repair, Java runtimes, and launching any vanilla version. Microsoft
-sign-in (M2) is implemented and tested against mock servers; signing in for real needs
-an approved Azure app ID (see [docs/AUTH_SETUP.md](docs/AUTH_SETUP.md)). Until then the
-CLI launches in offline mode for development.
+sign-in (M2) is implemented and tested against mock servers, and Mojang has approved
+Cinder's app ID, which is built in. The CLI can also launch in offline mode for
+development.
 
 M3 adds instances and the desktop app.
 The UI is in `app/src`, the Tauri commands in `app/src-tauri`. Settings → Background
@@ -103,6 +110,15 @@ cargo run --release -p launcher-cli -- mods update --game-dir <instance>\minecra
 After M5 came a round of customisation: themes, tabbed settings, instance glyph icons,
 Discover category filters, and launch options. Launch commands get the same `INST_*`
 variables as Prism Launcher, so existing scripts keep working.
+
+M6 adds modpacks, and the instance gets Worlds, Screenshots and Servers tabs:
+
+```powershell
+cargo run --release -p launcher-cli -- pack install fabulously-optimized --provider modrinth --dir <folder>
+cargo run --release -p launcher-cli -- pack update --dir <folder>
+cargo run --release -p launcher-cli -- pack export --dir <folder> --out mine.mrpack --name Mine --game 26.3 --loader fabric:0.20.1 --include config
+cargo run --release -p launcher-cli -- saves worlds --game-dir <folder>\minecraft
+```
 
 ```powershell
 cargo test --workspace

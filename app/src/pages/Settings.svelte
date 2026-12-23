@@ -1,9 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
+  import DataFolder from "../components/DataFolder.svelte";
   import Icon from "../components/Icon.svelte";
-  import { api, errorText, type JavaView, type Settings } from "../lib/api";
-  import { app, toast } from "../lib/store.svelte";
+  import { api, CURSEFORGE_APPLY_URL, errorText, type JavaRelease, type JavaView, type Settings } from "../lib/api";
+  import { app, kickTasks, toast } from "../lib/store.svelte";
   import { accents, tones } from "../lib/theme";
 
   type Tab = "appearance" | "game" | "java" | "launch" | "downloads" | "services" | "about";
@@ -13,7 +14,7 @@
     { id: "java", label: "Java", icon: "cup" },
     { id: "launch", label: "Launching", icon: "rocket" },
     { id: "downloads", label: "Downloads", icon: "download" },
-    { id: "services", label: "Accounts & services", icon: "key" },
+    { id: "services", label: "Services", icon: "key" },
     { id: "about", label: "About", icon: "info" },
   ];
   let tab = $state<Tab>((sessionStorage.getItem("settings-tab") as Tab) || "appearance");
@@ -115,7 +116,48 @@
   }
   $effect(() => {
     if (tab === "java" && java === null) untrack(scan);
+    if (tab === "java" && releases === null) untrack(loadReleases);
   });
+  let releases = $state<JavaRelease[] | null>(null);
+  let releasesError = $state("");
+  let major = $state(21);
+  let removing = $state("");
+  // From the task list, so it's still right after leaving this page.
+  const installing = $derived(app.tasks.some((t) => t.state === "running" && t.title === `Java ${major}`));
+  const own = $derived(java?.find((j) => j.managed && new RegExp(`[\\\\/]temurin-${major}[\\\\/]`).test(j.path)));
+  async function loadReleases() {
+    releasesError = "";
+    try {
+      releases = await api.javaReleases();
+      if (!releases.some((r) => r.major === major)) major = (releases.find((r) => r.lts) ?? releases[0])?.major ?? major;
+    } catch (e) {
+      releasesError = errorText(e);
+    }
+  }
+  async function installJava() {
+    const m = major;
+    try {
+      const p = api.javaInstall(m);
+      kickTasks();
+      await p;
+      toast(`Java ${m} is installed. You can now choose it for all instances or for a single one.`, "success", 6000);
+      await scan();
+    } catch (e) {
+      toast(errorText(e), "error", 8000);
+    }
+  }
+  async function removeJava(j: JavaView) {
+    removing = j.path;
+    try {
+      await api.javaRemove(j.path);
+      toast(`Java ${j.major} was removed.`, "success");
+      await scan();
+    } catch (e) {
+      toast(errorText(e), "error", 8000);
+    } finally {
+      removing = "";
+    }
+  }
   async function browseJava() {
     const path = await open({ multiple: false, filters: [{ name: "Java", extensions: navigator.userAgent.includes("Windows") ? ["exe"] : ["*"] }] });
     if (typeof path === "string") form.java_path = path;
@@ -293,7 +335,7 @@
           <select bind:value={form.java_path}>
             <option value="">Automatic: the version each Minecraft release needs (recommended)</option>
             {#each java ?? [] as j}
-              <option value={j.path}>Java {j.major} · {j.vendor} {j.version}{j.managed ? " (managed)" : ""}</option>
+              <option value={j.path}>Java {j.major} · {j.vendor} {j.version}{j.managed ? " (by Cinder)" : ""}</option>
             {/each}
             {#if form.java_path && !java?.some((j) => j.path === form.java_path)}<option value={form.java_path}>{form.java_path}</option>{/if}
           </select>
@@ -304,6 +346,28 @@
           {#if java}<span class="muted small">{java.length} found in {scanMs.toFixed(0)} ms</span>{/if}
         </div>
         <p class="muted small">If the chosen Java is too old for a version, that version uses the automatic one instead. An instance's own Java always wins.</p>
+      </section>
+
+      <section class="card pad">
+        <h3>Download Java</h3>
+        {#if releasesError}
+          <p class="muted small">{releasesError}</p>
+          <div class="row-start"><button class="sm" onclick={loadReleases}>Try again</button></div>
+        {:else}
+          <div class="getjava">
+            <select bind:value={major} disabled={!releases} aria-label="Java version">
+              {#if !releases}<option value={major}>Loading versions…</option>{/if}
+              {#each releases ?? [] as r}<option value={r.major}>Java {r.major}{r.lts ? " (long-term support)" : ""}</option>{/each}
+            </select>
+            <button class="primary" disabled={!releases || installing} onclick={installJava}>
+              <Icon name={installing ? "spinner" : "download"} size={14} /> {installing ? "Installing…" : own ? "Update" : "Install"}
+            </button>
+          </div>
+          <p class="muted small">
+            {own ? `Installed: ${own.version}. Update gets the newest build. ` : ""}Free Eclipse Temurin builds from Adoptium, kept in Cinder's
+            data folder. You don't need this to play: Cinder gets the right Java for each Minecraft version by itself.
+          </p>
+        {/if}
       </section>
 
       <section class="card pad">
@@ -324,7 +388,10 @@
               <div class="jrow">
                 <span class="major">Java {j.major}</span>
                 <span class="muted">{j.vendor} · {j.version} · {j.arch}</span>
-                {#if j.managed}<span class="tag">Managed</span>{/if}
+                {#if j.managed}
+                  <span class="tag">By Cinder</span>
+                  <button class="sm danger-ghost rm" disabled={!!removing} onclick={() => removeJava(j)}><Icon name={removing === j.path ? "spinner" : "trash"} size={13} /> Remove</button>
+                {/if}
                 <span class="path">{j.path}</span>
               </div>
             {/each}
@@ -379,24 +446,20 @@
       </section>
     {:else if tab === "services"}
       <section class="card pad">
-        <h3>Microsoft sign-in</h3>
-        <label class="field"><span>Azure application (client) ID</span><input bind:value={form.msa_client_id} placeholder="00000000-0000-0000-0000-000000000000" spellcheck="false" /></label>
-        <p class="muted small">Needed to sign in. Register an app in the Azure portal and have it approved by Mojang; the steps are in docs/AUTH_SETUP.md.</p>
-      </section>
-      <section class="card pad">
         <h3>CurseForge</h3>
         {#if cf?.from_env}
           <p class="muted small">Using the key from the LAUNCHER_CURSEFORGE_API_KEY environment variable.</p>
         {:else}
           <p class="muted small">
-            Browsing CurseForge needs your own API key from the CurseForge for Studios console. It's checked, then kept in the
-            system credential store, not in a file. Modrinth needs no key.
+            CurseForge needs its own API key, and a key only works once CurseForge has approved your application. Apply with their
+            form, wait for their email, then paste the key here. It's checked, then kept in the system credential store, not in a
+            file. Modrinth needs no key.
           </p>
           <div class="keyrow">
             <input type="password" bind:value={cfInput} placeholder={cf?.has_key ? "A key is saved. Paste a new one to replace it" : "Paste your API key"} spellcheck="false" autocomplete="off" />
             <button class="primary" disabled={cfBusy || !cfInput.trim()} onclick={() => saveCfKey()}>{#if cfBusy}<Icon name="spinner" size={14} />{/if} Save key</button>
             {#if cf?.has_key}<button disabled={cfBusy} onclick={() => saveCfKey(true)}>Remove</button>{/if}
-            <button class="ghost" onclick={() => api.openUrl("https://console.curseforge.com/")}><Icon name="external" size={14} /> Get a key</button>
+            <button class="ghost" onclick={() => api.openUrl(CURSEFORGE_APPLY_URL)}><Icon name="external" size={14} /> Apply for a key</button>
           </div>
         {/if}
       </section>
@@ -406,15 +469,10 @@
         <div>
           <h3>Cinder Launcher {app.info?.version}</h3>
           <p class="muted small">{app.info?.ready_ms ? `Started in ${app.info.ready_ms} ms. ` : ""}Free software under the MIT or Apache-2.0 licence.</p>
+          <div class="row-start"><button class="sm" onclick={() => (app.tourOpen = true)}><Icon name="compass" size={13} /> Show the tour again</button></div>
         </div>
       </section>
-      <section class="card pad">
-        <h3>Data folder</h3>
-        <span class="mono path">{app.info?.data_dir}</span>
-        <div class="row-start">
-          <button class="sm" onclick={() => api.openDataFolder()}><Icon name="folder" size={13} /> Open</button>
-        </div>
-      </section>
+      <DataFolder />
       <section class="card pad">
         <h3>Links</h3>
         <div class="row-start">
@@ -627,14 +685,23 @@
   }
   .jrow {
     display: grid;
-    grid-template-columns: 70px auto auto;
+    grid-template-columns: 70px auto auto 1fr;
     gap: 4px 12px;
     align-items: center;
     padding: 8px 10px;
     border-radius: var(--radius-sm);
     background: var(--surface-0);
     font-size: 13px;
-    justify-content: start;
+  }
+  .rm {
+    justify-self: end;
+  }
+  .getjava {
+    display: flex;
+    gap: 8px;
+  }
+  .getjava select {
+    flex: 1;
   }
   .major {
     font-weight: 650;

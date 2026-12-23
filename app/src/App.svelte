@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Icon from "./components/Icon.svelte";
+  import Tour from "./components/Tour.svelte";
   import Toasts from "./components/Toasts.svelte";
   import Background from "./components/Background.svelte";
   import NewInstanceDialog from "./components/NewInstanceDialog.svelte";
@@ -30,6 +31,12 @@
       fatal = errorText(e);
     }
     ready = true;
+    // First start: show the tour once. Saved as seen right away, so no later
+    // settings change can bring it back; it can be replayed from Settings.
+    if (app.settings && !app.settings.tour_seen) {
+      app.tourOpen = true;
+      api.saveSettings({ ...app.settings, tour_seen: true }).then((s) => (app.settings = s)).catch(() => {});
+    }
     // After the first real paint: show the window and record startup time.
     requestAnimationFrame(() => api.appReady().then((i) => (app.info = i)));
   });
@@ -48,12 +55,12 @@
 </script>
 
 <Background />
-<div class={["shell", { "has-bg": !!app.settings?.background && (app.settings?.background_opacity ?? 0) > 0 }]}>
+<div class={["shell", { "has-bg": !!app.settings?.background && (app.settings?.background_opacity ?? 0) > 0 }]} inert={app.tourOpen}>
   <aside>
     <div class="brand"><img class="logo" src="/logo-mark.svg" alt="" />Cinder <span class="sub">Launcher</span></div>
     <nav>
       {#each nav as n}
-        <button class={[{ active: activeNav === n.route }]} onclick={() => go({ name: n.route } as Route)}>
+        <button data-tour={n.route} class={[{ active: activeNav === n.route }]} onclick={() => go({ name: n.route } as Route)}>
           <Icon name={n.icon} size={18} />
           <span>{n.label}</span>
           {#if n.route === "downloads" && downloads}<span class="count">{downloads}</span>{/if}
@@ -92,6 +99,7 @@
 </div>
 
 {#if app.newInstanceOpen}<NewInstanceDialog />{/if}
+{#if app.tourOpen}<Tour />{/if}
 <Toasts />
 
 <style>

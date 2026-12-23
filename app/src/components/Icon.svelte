@@ -54,6 +54,12 @@
     gamepad: "M6 8h12a4 4 0 0 1 4 4v1a4 4 0 0 1-7 2.6L14 14h-4l-1 1.6A4 4 0 0 1 2 13v-1a4 4 0 0 1 4-4zM7 10v4M5 12h4M16 11h.01M18 13h.01",
     fish: "M2 12s4-6 11-6c4 0 7 3 9 6-2 3-5 6-9 6-7 0-11-6-11-6zM2 12l-1-4M2 12l-1 4M16 11h.01",
     castle: "M3 21V8h3v3h3V8h3v3h3V8h3v13zM3 8V4h3v4M15 8V4h3v4M10 21v-5h4v5",
+    refresh: "M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4",
+    archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
+    image: "M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
+    server: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
+    upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
+    package: "M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10",
   };
 </script>
 

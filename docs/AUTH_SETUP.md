@@ -1,8 +1,10 @@
 # Microsoft sign-in setup
 
 Signing in to Minecraft needs an Azure app registration that Mojang has approved.
-Only the project owner can do this; the launcher code is ready and tested against
-mock servers until then.
+Cinder's own is built in (`DEFAULT_CLIENT_ID` in `crates/launcher-auth/src/lib.rs`), so
+players and contributors have nothing to set up. The steps below are for forks, which
+should register their own app and change that constant, or set the
+`LAUNCHER_MSA_CLIENT_ID` environment variable (used by both the app and the CLI).
 
 ## 1. Register the app (≈5 minutes)
 

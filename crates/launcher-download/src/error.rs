@@ -5,6 +5,9 @@ pub enum DownloadError {
     #[error("HTTP {status} from {url}")]
     Status { url: String, status: u16 },
 
+    #[error("the file server wants a valid API key for {url} (HTTP 401). For CurseForge files, add an approved key in Settings")]
+    KeyNeeded { url: String },
+
     #[error("network error fetching {url}: {source}")]
     Network {
         url: String,

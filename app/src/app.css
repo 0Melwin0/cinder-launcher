@@ -229,3 +229,30 @@ textarea {
   transition: none !important;
   animation: none !important;
 }
+
+/* Shared by dialogs and tabs (pages may refine them). */
+.row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.seg {
+  display: inline-flex;
+  align-self: flex-start;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 3px;
+}
+.seg button {
+  border: 0;
+  background: transparent;
+  padding: 6px 12px;
+  border-radius: 7px;
+  color: var(--text-dim);
+}
+.seg button.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}

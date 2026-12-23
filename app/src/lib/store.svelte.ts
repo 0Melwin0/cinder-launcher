@@ -5,7 +5,7 @@ import { api, errorText, type AccountsView, type AppInfo, type GameState, type I
 export type Route =
   | { name: "home" }
   | { name: "library" }
-  | { name: "instance"; id: string; tab?: "overview" | "content" | "settings" | "logs" }
+  | { name: "instance"; id: string; tab?: "overview" | "content" | "worlds" | "screenshots" | "servers" | "settings" | "logs" }
   | { name: "discover"; instanceId?: string }
   | { name: "downloads" }
   | { name: "accounts" }
@@ -30,6 +30,7 @@ export const app = $state({
   games: {} as Record<string, GameState>,
   toasts: [] as Toast[],
   newInstanceOpen: false,
+  tourOpen: false,
 });
 
 let toastId = 0;

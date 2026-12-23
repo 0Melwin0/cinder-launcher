@@ -13,6 +13,11 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["process"] }
 futures.workspace = true
 tracing.workspace = true
+reqwest.workspace = true
+flate2.workspace = true
+tar = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+tempfile.workspace = true
 tokio = { workspace = true, features = ["process", "test-util"] }

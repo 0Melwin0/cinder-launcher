@@ -190,6 +190,7 @@ fn project_type(kind: ContentKind) -> &'static str {
         ContentKind::Mod => "mod",
         ContentKind::ResourcePack => "resourcepack",
         ContentKind::ShaderPack => "shader",
+        ContentKind::Modpack => "modpack",
     }
 }
 
@@ -197,6 +198,7 @@ fn kind_of(project_type: &str) -> ContentKind {
     match project_type {
         "resourcepack" => ContentKind::ResourcePack,
         "shader" => ContentKind::ShaderPack,
+        "modpack" => ContentKind::Modpack,
         _ => ContentKind::Mod,
     }
 }
@@ -365,6 +367,7 @@ impl RawVersion {
                     filename: f.filename,
                     size: f.size,
                     sha1: f.hashes.get("sha1").map(|s| s.to_ascii_lowercase()),
+                    sha512: f.hashes.get("sha512").map(|s| s.to_ascii_lowercase()),
                     primary: f.primary,
                 })
                 .collect(),

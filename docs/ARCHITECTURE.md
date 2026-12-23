@@ -91,7 +91,7 @@ No crate depends on the UI.
 | Mojang Java runtimes | `launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json` | public, per-file SHA-1 |
 | Microsoft auth | `login.microsoftonline.com/consumers/oauth2/v2.0/devicecode` → `user.auth.xboxlive.com` → `xsts.auth.xboxlive.com` → `api.minecraftservices.com/authentication/login_with_xbox` | needs an **Azure app registration (client ID)**; new apps must be **approved by Mojang** for Minecraft API access before login works |
 | Modrinth | `api.modrinth.com/v2` | no key; **unique User-Agent required** (`project/version (contact)`); 300 req/min per IP, `X-Ratelimit-*` headers |
-| CurseForge | `api.curseforge.com/v1` (Minecraft gameId 432) | **API key required** (CurseForge for Studios console, must be applied for); key may not be shipped in public source; files with `allowModDistribution=false` have no download URL and must be downloaded by the user from the CurseForge site |
+| CurseForge | `api.curseforge.com/v1` (Minecraft gameId 432) | **API key required** (third-party apps must apply and be approved; an unapproved console key gets HTTP 403). The key also goes to `*.forgecdn.net` downloads, announced as required from July 2026, and to no other host; key may not be shipped in public source; files with `allowModDistribution=false` have no download URL and must be downloaded by the user from the CurseForge site |
 | Fabric | `meta.fabricmc.net/v2` | public |
 | Quilt | `meta.quiltmc.org/v3` | public |
 | Forge | `maven.minecraftforge.net` | installer JAR with processors that must be run with Java |
@@ -204,3 +204,37 @@ Pre-launch and post-exit commands run through the system shell (`cmd /S /C` on W
 output goes into the instance log. A failing pre-launch command cancels the launch. The
 download speed limit is a token bucket shared by every transfer in the engine, so it
 holds across parallel downloads and changes take effect mid-transfer.
+
+### ADR-14: A pack lock decides what an update may touch
+
+Installing a pack writes `pack.json` next to the instance: the pack's source and version,
+and the SHA-1 of every file it downloaded and every config file it copied in. An update
+compares three things for each path: the old lock, the new pack and the disk. A file the
+pack installed is removed or replaced only if its hash on disk still matches the lock, so
+anything the player edited stays; a file the pack never installed is never touched.
+Config files the player edited keep their old lock entry, so they still count as the
+player's at the next update. Disabled files (`.disabled`) keep that state when the pack
+replaces them in place.
+
+New files are downloaded into `.pack-update/` inside the instance; only when every
+download has succeeded are old files swapped out. A failed install deletes the
+half-made instance. Pack paths are checked before anything is written: absolute paths,
+`..` and drive letters are refused, both in the index and in the zip's override folders.
+
+Worlds, servers and screenshots stay in the game's own files. `servers.dat` is read and
+written with a small NBT reader/writer that keeps every field it doesn't know, so the
+game's own data survives an edit. World backups are plain zips in the instance's
+`backups/` folder, and a restore backs up the current world first.
+
+### ADR-15: Moving the data folder
+
+`location.json` in the platform's default folder names the data folder once the user
+picks another (`launcher_mc::location`; the CLI follows it too, `LAUNCHER_DATA_DIR` and
+`--data` win over it). A move copies the launcher's own files, checks sizes, points Java
+paths that were inside the old folder at the new one, writes `location.json` and restarts.
+The instance index is not copied: it holds absolute paths and is rebuilt from the instance
+folders. Any failure removes the half copy and changes nothing. The old copy stays until
+the user deletes it in Settings.
+
+If the chosen folder is missing at start (an unplugged drive), the user is asked before
+falling back to the default: an empty library must not look like lost worlds.

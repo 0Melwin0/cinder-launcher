@@ -229,14 +229,18 @@ pub async fn clone_instance(app: AppHandle, state: S<'_>, id: String, name: Stri
 }
 
 #[tauri::command]
-pub async fn delete_instance(app: AppHandle, state: S<'_>, id: String) -> Res<String> {
+pub async fn delete_instance(app: AppHandle, state: S<'_>, id: String) -> Res<()> {
     if state.running.lock().unwrap().contains_key(&id) {
         return Err(CmdError("Stop the game before deleting this instance.".into()));
     }
+    // A running download would write files back into the deleted folder.
+    if state.tasks.running_for(&id) {
+        return Err(CmdError("Wait for this instance's downloads to finish before deleting it.".into()));
+    }
     let s = state.inner().clone();
-    let dest = blocking(move || s.instances.delete(&id).map_err(|e| e.to_string())).await?;
+    let result = blocking(move || s.instances.delete(&id).map_err(|e| e.to_string())).await;
     let _ = app.emit("instances-changed", ());
-    Ok(dest.display().to_string())
+    result
 }
 
 #[tauri::command]
@@ -429,12 +433,7 @@ enum LoginEvent {
 /// "account-login" event.
 #[tauri::command]
 pub async fn account_login_start(app: AppHandle, state: S<'_>) -> Res<DeviceCodeView> {
-    let client_id = state.settings.lock().unwrap().msa_client_id.clone();
-    if client_id.is_empty() {
-        return Err(CmdError(
-            "Set the Azure application (client) ID in Settings first (see docs/AUTH_SETUP.md).".into(),
-        ));
-    }
+    let client_id = launcher_auth::client_id_or_default(&std::env::var("LAUNCHER_MSA_CLIENT_ID").unwrap_or_default()).to_string();
     // The code (or the error that prevented getting one) comes back on `tx`;
     // the final result arrives later as an "account-login" event.
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<DeviceCodeView, String>>();
@@ -475,11 +474,17 @@ pub async fn account_login_start(app: AppHandle, state: S<'_>) -> Res<DeviceCode
         Err(_) => Err(CmdError("Microsoft sign-in stopped unexpectedly.".into())),
     }
 }
+/// A plain http(s) link, or None. Links come from mod pages, so anything that
+/// could start a program or open a file is refused.
+fn web_link(url: &str) -> Option<String> {
+    let u = reqwest::Url::parse(url).ok()?;
+    let plain = matches!(u.scheme(), "http" | "https") && u.has_host() && u.username().is_empty() && u.password().is_none();
+    plain.then(|| u.to_string())
+}
+
 #[tauri::command]
 pub fn open_url(app: AppHandle, url: String) -> Res<()> {
-    if !(url.starts_with("https://www.microsoft.com/") || url.starts_with("https://microsoft.com/") || url.starts_with("https://aka.ms/")) {
-        return Err(CmdError("Only Microsoft sign-in links can be opened.".into()));
-    }
+    let url = web_link(&url).ok_or_else(|| CmdError("Only web links can be opened.".into()))?;
     app.opener().open_url(url, None::<&str>)?;
     Ok(())
 }
@@ -626,4 +631,73 @@ pub async fn java_list(state: S<'_>) -> Res<Vec<JavaView>> {
             vendor: j.vendor,
         })
         .collect())
+}
+
+/// Java versions that can be downloaded, newest first.
+#[tauri::command]
+pub async fn java_releases(state: S<'_>) -> Res<Vec<launcher_java::JavaRelease>> {
+    Ok(launcher_java::Temurin::new(state.engine.clone(), state.layout.runtimes()).releases().await?)
+}
+
+/// Download a Java version (shown as a task). Returns its executable.
+#[tauri::command]
+pub async fn java_install(app: AppHandle, state: S<'_>, major: u32) -> Res<String> {
+    let title = format!("Java {major}");
+    if state.moving.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("The data folder is being moved. Wait until that's done.".into());
+    }
+    if state.tasks.running_titled(&title) {
+        return Err(CmdError(format!("Java {major} is already being installed.")));
+    }
+    let (task, progress) = state.tasks.start(title, None);
+    let _ = app.emit("tasks-changed", ());
+    let r = launcher_java::Temurin::new(state.engine.clone(), state.layout.runtimes())
+        .install(major, progress)
+        .await
+        .map_err(|e| e.to_string());
+    state.tasks.finish(task, r.as_ref().map(|_| ()).map_err(Clone::clone));
+    let _ = app.emit("tasks-changed", ());
+    Ok(r?.path.display().to_string())
+}
+
+/// Remove a Java that Cinder downloaded, unless something is set to use it.
+#[tauri::command]
+pub async fn java_remove(state: S<'_>, path: PathBuf) -> Res<()> {
+    let s = state.inner().clone();
+    let root = s.layout.runtimes();
+    if !s.running.lock().unwrap().is_empty() || s.tasks.any_running() {
+        return Err("Close running games and wait for downloads to finish first.".into());
+    }
+    if std::path::Path::new(&s.settings.lock().unwrap().java_path) == path {
+        return Err("This is the Java for all instances. Choose another one, or Automatic, first.".into());
+    }
+    blocking(move || {
+        let mut users = Vec::new();
+        for i in s.instances.list(&ListQuery::default()).map_err(|e| e.to_string())? {
+            let inst = s.instances.get(&i.id).map_err(|e| e.to_string())?;
+            if inst.config.java.path.as_deref() == Some(path.as_path()) {
+                users.push(inst.config.name);
+            }
+        }
+        if !users.is_empty() {
+            return Err(format!("Used by {}. Choose another Java in its settings first.", users.join(", ")));
+        }
+        launcher_java::uninstall(&root, &path).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::web_link;
+
+    #[test]
+    fn only_web_links_open() {
+        for ok in ["https://www.curseforge.com/minecraft/mc-mods/jei", "https://microsoft.com/link", "http://example.com/a?b=c"] {
+            assert!(web_link(ok).is_some(), "{ok}");
+        }
+        for bad in ["file:///C:/Windows/System32/calc.exe", "C:\\Windows\\calc.exe", "ms-settings:", "javascript:alert(1)", "https://user:pw@example.com/", "calc.exe", ""] {
+            assert!(web_link(bad).is_none(), "{bad}");
+        }
+    }
 }

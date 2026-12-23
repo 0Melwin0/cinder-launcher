@@ -118,6 +118,14 @@ impl Tasks {
         self.list.lock().unwrap().retain(|t| t.state == TaskState::Running);
     }
 
+    pub fn running_titled(&self, title: &str) -> bool {
+        self.list.lock().unwrap().iter().any(|t| t.state == TaskState::Running && t.title == title)
+    }
+
+    pub fn any_running(&self) -> bool {
+        self.list.lock().unwrap().iter().any(|t| t.state == TaskState::Running)
+    }
+
     pub fn running_for(&self, instance_id: &str) -> bool {
         self.list
             .lock()

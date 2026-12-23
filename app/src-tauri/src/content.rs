@@ -18,9 +18,16 @@ type S<'a> = State<'a, Arc<AppState>>;
 /// Where the CurseForge key lives in the system keyring (never in a file).
 const CF_KEY_ENTRY: &str = "curseforge-api-key";
 
+/// Use this key for the CurseForge API and for downloads from its file servers.
+fn use_key(state: &AppState, key: Option<String>) {
+    use launcher_providers::curseforge::{FILE_DOMAIN, KEY_HEADER};
+    state.providers.curseforge.set_key(key);
+    state.engine.set_host_key(FILE_DOMAIN, KEY_HEADER, state.providers.curseforge.key().as_deref());
+}
+
 /// Load the CurseForge key once, on first use (keyring reads stay off the
 /// startup path). `LAUNCHER_CURSEFORGE_API_KEY` wins if set.
-async fn providers(state: &AppState) -> &launcher_providers::Providers {
+pub(crate) async fn providers(state: &AppState) -> &launcher_providers::Providers {
     state
         .cf_key_loaded
         .get_or_init(|| async {
@@ -31,13 +38,13 @@ async fn providers(state: &AppState) -> &launcher_providers::Providers {
                     .ok()
                     .flatten(),
             };
-            state.providers.curseforge.set_key(key);
+            use_key(state, key);
         })
         .await;
     &state.providers
 }
 
-async fn instance(state: &Arc<AppState>, id: &str) -> Res<Instance> {
+pub(crate) async fn instance(state: &Arc<AppState>, id: &str) -> Res<Instance> {
     let (s, id) = (state.clone(), id.to_string());
     tokio::task::spawn_blocking(move || s.instances.get(&id).map_err(|e| e.to_string()))
         .await
@@ -56,7 +63,7 @@ fn target(inst: &Instance) -> Target {
     }
 }
 
-async fn list_items(inst: &Instance) -> Res<Vec<InstalledItem>> {
+pub(crate) async fn list_items(inst: &Instance) -> Res<Vec<InstalledItem>> {
     let (cm, loader) = (manager(inst), target(inst).loader);
     tokio::task::spawn_blocking(move || cm.list(loader.as_deref()).map_err(|e| e.to_string()))
         .await
@@ -88,13 +95,13 @@ pub async fn curseforge_status(state: S<'_>) -> Res<CurseForgeStatus> {
 /// key is checked against the API before it is stored.
 #[tauri::command]
 pub async fn set_curseforge_key(state: S<'_>, key: String) -> Res<()> {
-    let p = providers(&state).await;
+    providers(&state).await;
     let key = key.trim().to_string();
     if key.is_empty() {
         tokio::task::spawn_blocking(|| KeyringStore::new(KEYRING_SERVICE).delete(CF_KEY_ENTRY).map_err(|e| e.to_string()))
             .await
             .map_err(|e| e.to_string())??;
-        p.curseforge.set_key(None);
+        use_key(&state, None);
         return Ok(());
     }
     let probe = launcher_providers::CurseForge::new(launcher_providers::http_client(), Some(key.clone()));
@@ -113,7 +120,7 @@ pub async fn set_curseforge_key(state: S<'_>, key: String) -> Res<()> {
     tokio::task::spawn_blocking(move || KeyringStore::new(KEYRING_SERVICE).set(CF_KEY_ENTRY, &k).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())??;
-    p.curseforge.set_key(Some(key));
+    use_key(&state, Some(key));
     match after_auth {
         None => Ok(()),
         Some(e) => Err(format!("The key was accepted and saved, but a test search then failed: {e}")),

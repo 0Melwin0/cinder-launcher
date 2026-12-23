@@ -6,6 +6,7 @@
 //! `downloadUrl`; they're returned with `url: None` and must be fetched by
 //! the user from the website (we never work around that).
 
+use std::collections::HashMap;
 use crate::model::*;
 use crate::{enc, send_json, text, ProviderError};
 use serde::Deserialize;
@@ -13,6 +14,11 @@ use std::sync::{Arc, RwLock};
 
 const SERVICE: &str = "CurseForge";
 const GAME_ID: u32 = 432;
+
+/// CurseForge's file servers take the API key too (announced as required from
+/// July 2026), in the same header as the API.
+pub const FILE_DOMAIN: &str = "forgecdn.net";
+pub const KEY_HEADER: &str = "x-api-key";
 
 #[derive(Clone)]
 pub struct CurseForge {
@@ -35,6 +41,10 @@ impl CurseForge {
         *self.key.write().unwrap() = key.filter(|k| !k.trim().is_empty()).map(|k| k.trim().to_string());
     }
 
+    pub fn key(&self) -> Option<String> {
+        self.key.read().unwrap().clone()
+    }
+
     pub fn has_key(&self) -> bool {
         self.key.read().unwrap().is_some()
     }
@@ -44,7 +54,7 @@ impl CurseForge {
         Ok(self
             .http
             .request(method, format!("{}{path}", self.base))
-            .header("x-api-key", key)
+            .header(KEY_HEADER, key)
             .header("accept", "application/json"))
     }
 
@@ -205,6 +215,42 @@ impl CurseForge {
 
     /// Identify files by CurseForge fingerprint ([`crate::murmur::fingerprint`]).
     /// Returns fingerprint → the matching file.
+    /// Files by id (CurseForge modpack manifests list only ids). Also returns
+    /// each file's project class, which says where the file belongs.
+    pub async fn pack_files(&self, file_ids: &[u64]) -> Result<Vec<PackFileInfo>, ProviderError> {
+        let mut out = Vec::new();
+        for chunk in file_ids.chunks(500) {
+            let req = self.request(reqwest::Method::POST, "/mods/files")?.json(&serde_json::json!({ "fileIds": chunk }));
+            let r: Data<Vec<RawFile>> = send_json(SERVICE, "/mods/files", req).await?;
+            out.extend(r.data);
+        }
+        let mut mod_ids: Vec<u64> = out.iter().map(|f| f.mod_id).collect();
+        mod_ids.sort_unstable();
+        mod_ids.dedup();
+        let mut mods: HashMap<u64, (Option<u32>, String, String)> = HashMap::new();
+        for chunk in mod_ids.chunks(500) {
+            let req = self.request(reqwest::Method::POST, "/mods")?.json(&serde_json::json!({ "modIds": chunk }));
+            let r: Data<Vec<RawMod>> = send_json(SERVICE, "/mods", req).await?;
+            for m in r.data {
+                mods.insert(m.id, (m.class_id, m.name, m.links.website_url.unwrap_or_default()));
+            }
+        }
+        Ok(out
+            .into_iter()
+            .map(|f| {
+                let (class, title, site) = mods.get(&f.mod_id).cloned().unwrap_or((None, String::new(), String::new()));
+                let kind = match class {
+                    Some(12) => Some(ContentKind::ResourcePack),
+                    Some(6552) => Some(ContentKind::ShaderPack),
+                    Some(6) | None => Some(ContentKind::Mod),
+                    // Worlds, plugins and other classes don't go in a known folder.
+                    Some(_) => None,
+                };
+                PackFileInfo { kind, title, version: f.into_model(&site) }
+            })
+            .collect())
+    }
+
     pub async fn files_by_fingerprint(&self, fingerprints: &[u32]) -> Result<Vec<(u32, ProjectVersion)>, ProviderError> {
         if fingerprints.is_empty() {
             return Ok(vec![]);
@@ -225,6 +271,7 @@ fn class_id(kind: ContentKind) -> u32 {
         ContentKind::Mod => 6,
         ContentKind::ResourcePack => 12,
         ContentKind::ShaderPack => 6552,
+        ContentKind::Modpack => 4471,
     }
 }
 
@@ -269,6 +316,15 @@ where
     T: Default + Deserialize<'de>,
 {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+/// A file named in a CurseForge modpack manifest.
+#[derive(Clone, Debug)]
+pub struct PackFileInfo {
+    /// Where it goes; `None` for project classes with no folder.
+    pub kind: Option<ContentKind>,
+    pub title: String,
+    pub version: ProjectVersion,
 }
 
 #[derive(Deserialize)]
@@ -442,6 +498,7 @@ impl RawFile {
                 filename: self.file_name,
                 size: self.file_length,
                 sha1: self.hashes.iter().find(|h| h.algo == 1).map(|h| h.value.to_ascii_lowercase()),
+                sha512: None,
                 primary: true,
             }],
             dependencies: self

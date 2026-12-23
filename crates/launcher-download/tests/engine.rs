@@ -194,3 +194,31 @@ async fn speed_limit_slows_downloads() {
     e.download(Job::new(format!("{}/big", server.uri()), dir.path().join("b"))).await.unwrap();
     assert!(t.elapsed() < limited / 2, "unlimited took {:?}", t.elapsed());
 }
+
+#[tokio::test]
+async fn host_key_is_sent_to_its_host_and_not_after_a_redirect_elsewhere() {
+    let server = MockServer::start().await;
+    let port = server.address().port();
+    // Same server under two names: 127.0.0.1 has the key, localhost must not get it.
+    Mock::given(path("/keyed"))
+        .and(header("x-api-key", "secret"))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", format!("http://localhost:{port}/file")))
+        .mount(&server)
+        .await;
+    Mock::given(path("/file")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"ok".to_vec())).mount(&server).await;
+    Mock::given(path("/locked")).respond_with(ResponseTemplate::new(401)).mount(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine();
+    e.set_host_key("127.0.0.1", "x-api-key", Some(" secret\n"));
+    // The key also reaches an engine made for a repair.
+    let e = e.with_verify(VerifyExisting::Hash);
+    let dest = dir.path().join("f");
+    e.download(Job::new(format!("{}/keyed", server.uri()), &dest)).await.unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), b"ok");
+    let reqs = server.received_requests().await.unwrap();
+    let last = reqs.iter().find(|r| r.url.path() == "/file").unwrap();
+    assert!(!last.headers.contains_key("x-api-key"));
+
+    let err = e.download(Job::new(format!("{}/locked", server.uri()), dir.path().join("g"))).await.unwrap_err();
+    assert!(matches!(err, DownloadError::KeyNeeded { .. }), "{err}");
+}

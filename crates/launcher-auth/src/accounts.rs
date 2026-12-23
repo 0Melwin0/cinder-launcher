@@ -51,10 +51,10 @@ impl std::fmt::Debug for AuthSession {
 }
 
 pub struct Accounts {
-    path: PathBuf,
-    secrets: Arc<dyn SecretStore>,
-    http: reqwest::Client,
-    endpoints: crate::msa::Endpoints,
+    pub(crate) path: PathBuf,
+    pub(crate) secrets: Arc<dyn SecretStore>,
+    pub(crate) http: reqwest::Client,
+    pub(crate) endpoints: crate::msa::Endpoints,
 }
 
 fn refresh_key(id: &str) -> String {

@@ -13,6 +13,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 regex-lite = "0.1"
+fs4 = "0.13"
 
 [dev-dependencies]
 tempfile.workspace = true

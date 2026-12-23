@@ -20,6 +20,10 @@ pub struct RunningGame {
 
 pub struct AppState {
     pub layout: Layout,
+    /// Where `location.json` lives; `None` when LAUNCHER_DATA_DIR decides.
+    pub default_root: Option<PathBuf>,
+    /// The data folder is being moved: nothing may be started.
+    pub moving: std::sync::atomic::AtomicBool,
     pub env: Environment,
     pub engine: Engine,
     pub installer: Installer,
@@ -42,9 +46,12 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(started: Instant) -> Result<Self, String> {
-        let layout = match std::env::var_os("LAUNCHER_DATA_DIR") {
-            Some(d) => Layout::new(std::path::absolute(PathBuf::from(d)).map_err(|e| e.to_string())?),
-            None => Layout::platform_default().ok_or("cannot determine the data directory")?,
+        let (layout, default_root) = match std::env::var_os("LAUNCHER_DATA_DIR") {
+            Some(d) => (Layout::new(std::path::absolute(PathBuf::from(d)).map_err(|e| e.to_string())?), None),
+            None => {
+                let default = Layout::platform_default().ok_or("cannot determine the data directory")?.root().to_path_buf();
+                (Layout::new(crate::data_folder::locate(&default)?), Some(default))
+            }
         };
         let settings_path = layout.root().join("settings.json");
         let settings = Settings::load(&settings_path).sanitized();
@@ -58,7 +65,7 @@ impl AppState {
         engine.set_speed_limit(settings.speed_limit_kbps as u64 * 1024);
         let env = Environment::current();
         let installer = Installer::new(engine.clone(), layout.clone(), env.clone());
-        let instances = InstanceManager::open(layout.instances(), &layout.root().join("launcher.db"), layout.root().join("trash"))
+        let instances = InstanceManager::open(layout.instances(), &layout.root().join("launcher.db"))
             .map_err(|e| e.to_string())?;
         let http = reqwest::Client::builder()
             .user_agent(concat!("cinder-launcher/", env!("CARGO_PKG_VERSION")))
@@ -69,6 +76,8 @@ impl AppState {
         let loaders = launcher_loaders::Loaders::new(engine.clone(), installer.clone());
         Ok(Self {
             layout,
+            default_root,
+            moving: Default::default(),
             env,
             engine,
             loaders,

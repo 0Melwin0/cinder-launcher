@@ -13,7 +13,7 @@ pub mod modrinth;
 pub mod murmur;
 pub mod text;
 
-pub use curseforge::CurseForge;
+pub use curseforge::{CurseForge, PackFileInfo};
 pub use error::ProviderError;
 pub use model::*;
 pub use modrinth::Modrinth;

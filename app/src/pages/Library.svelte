@@ -2,7 +2,9 @@
   import InstanceIcon from "../components/InstanceIcon.svelte";
   import PlayButton from "../components/PlayButton.svelte";
   import Icon from "../components/Icon.svelte";
-  import { api, type InstanceSummary, type SortBy } from "../lib/api";
+  import PackInstallDialog from "../components/PackInstallDialog.svelte";
+  import { open } from "@tauri-apps/plugin-dialog";
+  import { api, type InstanceSummary, type PackPreview, type SortBy } from "../lib/api";
   import { app, go } from "../lib/store.svelte";
   import { duration, loaderName, relativeTime } from "../lib/format";
 
@@ -30,6 +32,13 @@
     void app.instancesVersion;
     api.categories().then((c) => (categories = c));
   });
+
+  // Import a modpack file (.mrpack from Modrinth, .zip from CurseForge).
+  let importing = $state<Promise<PackPreview> | null>(null);
+  async function importPack() {
+    const path = await open({ multiple: false, filters: [{ name: "Modpacks", extensions: ["mrpack", "zip"] }] });
+    if (typeof path === "string") importing = api.packReadFile(path);
+  }
 
   async function setView(v: "grid" | "list") {
     if (!app.settings) return;
@@ -68,6 +77,7 @@
       <button class={[{ active: view === "grid" }]} onclick={() => setView("grid")} aria-label="Grid view"><Icon name="grid" size={16} /></button>
       <button class={[{ active: view === "list" }]} onclick={() => setView("list")} aria-label="List view"><Icon name="list" size={16} /></button>
     </div>
+    <button onclick={importPack} title="Import a Modrinth (.mrpack) or CurseForge (.zip) modpack"><Icon name="download" size={16} /> Import pack</button>
     <button class="primary" onclick={() => (app.newInstanceOpen = true)}><Icon name="plus" size={16} /> New</button>
   </div>
   <div class="meta muted">{items.length} instance{items.length === 1 ? "" : "s"} · {queryMs.toFixed(1)} ms</div>
@@ -110,6 +120,10 @@
     </div>
   {/if}
 </div>
+
+{#if importing}
+  <PackInstallDialog pending={importing} title="Reading the pack" onclose={() => (importing = null)} />
+{/if}
 
 <style>
   .toolbar {

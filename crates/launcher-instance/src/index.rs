@@ -155,6 +155,9 @@ impl Index {
         {
             for entry in entries {
                 let dir = entry.path();
+                if entry.file_name().to_string_lossy().starts_with(crate::DELETING_PREFIX) {
+                    continue;
+                }
                 let cfg_path = dir.join(CONFIG_FILE);
                 let json_m = mtime(&cfg_path);
                 if json_m == 0 {

@@ -245,3 +245,53 @@ fn keyring_round_trip_with_chunking() {
     assert_eq!(store.get("selftest").unwrap(), None);
     assert_eq!(store.get("selftest#0").unwrap(), None);
 }
+
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    b.extend_from_slice(&w.to_be_bytes());
+    b.extend_from_slice(&h.to_be_bytes());
+    b.extend_from_slice(&[8, 6, 0, 0, 0]);
+    b
+}
+
+#[tokio::test]
+async fn skins_and_capes() {
+    let server = MockServer::start().await;
+    let profile = |skin_state: &str, cape_state: &str| {
+        json!({ "id": UUID, "name": "Steve",
+            "skins": [{ "id": "s1", "state": skin_state, "url": "http://textures.minecraft.net/texture/abc", "variant": "SLIM" }],
+            "capes": [{ "id": "c1", "state": cape_state, "url": "http://textures.minecraft.net/texture/cape", "alias": "Migrator" }] })
+    };
+    Mock::given(method("GET")).and(path("/mc/profile")).and(header("authorization", "Bearer live-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(profile("ACTIVE", "INACTIVE"))).mount(&server).await;
+    Mock::given(method("POST")).and(path("/mc/profile/skins"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(profile("ACTIVE", "INACTIVE"))).expect(1).mount(&server).await;
+    Mock::given(method("PUT")).and(path("/mc/profile/capes/active")).and(body_string_contains("\"capeId\":\"c1\""))
+        .respond_with(ResponseTemplate::new(200).set_body_json(profile("ACTIVE", "ACTIVE"))).expect(1).mount(&server).await;
+    Mock::given(method("DELETE")).and(path("/mc/profile/skins/active"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({ "errorMessage": "Nope" }))).mount(&server).await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(MemoryStore::default());
+    std::fs::write(
+        dir.path().join("accounts.json"),
+        json!({ "accounts": [{ "id": UUID, "name": "Steve", "client_id": "c", "mc_token_expires_at": u64::MAX / 2,
+                               "owns_game_entitlement": true, "added_at": 1 }]}).to_string(),
+    ).unwrap();
+    secrets.set(&format!("mc-access:{UUID}"), "live-token").unwrap();
+    let accs = accounts(&server, &dir, secrets);
+
+    let w = accs.wardrobe("Steve").await.unwrap();
+    assert_eq!(w.active_skin().unwrap().variant, SkinVariant::Slim);
+    assert!(w.active_cape().is_none());
+
+    assert!(accs.upload_skin("Steve", png(100, 100), SkinVariant::Classic).await.unwrap_err().to_string().contains("64×64"));
+    assert!(accs.upload_skin("Steve", b"GIF89a".to_vec(), SkinVariant::Classic).await.is_err());
+    accs.upload_skin("Steve", png(64, 64), SkinVariant::Classic).await.unwrap();
+    let sent = server.received_requests().await.unwrap().into_iter().find(|r| r.method.as_str() == "POST").unwrap();
+    let body = String::from_utf8_lossy(&sent.body);
+    assert!(sent.headers["content-type"].to_str().unwrap().starts_with("multipart/form-data"));
+    assert!(body.contains("name=\"variant\"") && body.contains("classic") && body.contains("filename=\"skin.png\""));
+    assert_eq!(accs.set_cape("Steve", Some("c1")).await.unwrap().active_cape().unwrap().alias.as_deref(), Some("Migrator"));
+    assert!(accs.reset_skin("Steve").await.unwrap_err().to_string().contains("Nope"));
+}

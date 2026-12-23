@@ -62,6 +62,16 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ModsCmd,
     },
+    /// Modpacks: read, install, update (keeping your changes) and export.
+    Pack {
+        #[command(subcommand)]
+        cmd: PackCmd,
+    },
+    /// Worlds, backups and the server list of a game folder.
+    Saves {
+        #[command(subcommand)]
+        cmd: SavesCmd,
+    },
     /// Microsoft accounts.
     Account {
         #[command(subcommand)]
@@ -184,7 +194,7 @@ async fn apply_loader(
 enum AccountCmd {
     /// Sign in with a Microsoft account (device code flow).
     Login {
-        /// Azure application (client) ID; or set LAUNCHER_MSA_CLIENT_ID.
+        /// Another Azure application (client) ID instead of Cinder's own.
         #[arg(long, env = "LAUNCHER_MSA_CLIENT_ID")]
         client_id: Option<String>,
     },
@@ -270,6 +280,79 @@ enum ModsCmd {
     },
 }
 
+#[derive(Subcommand)]
+enum PackCmd {
+    /// Show what a pack file contains.
+    Info { file: PathBuf },
+    /// Install a pack into an instance folder (the game goes in <dir>/minecraft).
+    /// SOURCE is a pack file, or a project slug/id with --provider.
+    Install {
+        source: String,
+        #[arg(long)]
+        dir: PathBuf,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        version: Option<String>,
+    },
+    /// Show (and with --apply, make) the changes to update an installed pack.
+    Update {
+        #[arg(long)]
+        dir: PathBuf,
+        /// A pack file; default: the newest version from the pack's site.
+        #[arg(long)]
+        file: Option<PathBuf>,
+        #[arg(long)]
+        version: Option<String>,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Export an instance folder as a pack.
+    Export {
+        #[arg(long)]
+        dir: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        /// modrinth or curseforge
+        #[arg(long, default_value = "modrinth")]
+        format: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "1.0.0")]
+        version: String,
+        #[arg(long)]
+        game: String,
+        /// e.g. fabric:0.16.10
+        #[arg(long)]
+        loader: Option<String>,
+        /// Files or folders to bundle (repeatable), e.g. --include config
+        #[arg(long)]
+        include: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum SavesCmd {
+    /// List worlds.
+    Worlds {
+        #[arg(long)]
+        game_dir: PathBuf,
+    },
+    /// Back up a world (by folder name) into <game_dir>/../backups.
+    Backup {
+        world: String,
+        #[arg(long)]
+        game_dir: PathBuf,
+    },
+    /// List servers and ping them.
+    Servers {
+        #[arg(long)]
+        game_dir: PathBuf,
+    },
+    /// Ask a server for its status.
+    Ping { address: String },
+}
+
 #[derive(clap::Args)]
 struct ContentArgs {
     /// modrinth or curseforge (CurseForge uses the key saved in the app, or LAUNCHER_CURSEFORGE_API_KEY).
@@ -303,6 +386,14 @@ fn providers() -> Providers {
         .filter(|k| !k.trim().is_empty())
         .or_else(|| KeyringStore::new(KEYRING_SERVICE).get("curseforge-api-key").ok().flatten());
     Providers::new(key)
+}
+
+/// An engine that also sends the CurseForge key to CurseForge's file servers.
+fn content_engine(providers: &Providers, concurrency: usize, verify: VerifyExisting) -> anyhow::Result<Engine> {
+    use launcher_providers::curseforge::{FILE_DOMAIN, KEY_HEADER};
+    let engine = engine(concurrency, verify)?;
+    engine.set_host_key(FILE_DOMAIN, KEY_HEADER, providers.curseforge.key().as_deref());
+    Ok(engine)
 }
 
 /// `content.json` sits next to the game folder (where `instance.json` is).
@@ -407,6 +498,144 @@ async fn mods_cmd(cmd: ModsCmd, concurrency: usize) -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn with_progress<T>(f: impl std::future::Future<Output = T>, progress: Arc<Progress>) -> T {
+    let reporter = tokio::spawn(report_progress(progress));
+    let r = f.await;
+    reporter.abort();
+    eprintln!();
+    r
+}
+
+fn print_pack(info: &launcher_modpacks::PackInfo) {
+    let loader = info.loader.as_ref().map(|l| format!(" + {} {}", l.kind, l.version)).unwrap_or_default();
+    println!("{} {} ({:?}) for Minecraft {}{loader}", info.name, info.version, info.format, info.game_version);
+    let size: u64 = info.files.iter().map(|f| f.size).sum();
+    println!("{} file(s) to download ({:.1} MiB), {} included file(s)", info.files.len(), size as f64 / 1048576.0, info.override_count);
+    for m in &info.manual {
+        println!("! {} must be downloaded by hand: {}", m.filename, m.page_url);
+    }
+    for h in &info.foreign_hosts {
+        println!("! files from {h}");
+    }
+    for s in &info.skipped {
+        println!("- left out: {s}");
+    }
+}
+
+async fn pack_cmd(cmd: PackCmd, concurrency: usize, layout: &Layout) -> anyhow::Result<()> {
+    use launcher_modpacks::{PackFormat, PackLoader, PackLock, PackSource};
+    let providers = providers();
+    let engine = content_engine(&providers, concurrency, VerifyExisting::Size)?;
+    let cache = layout.root().join("cache").join("packs");
+    // A pack from a site: newest (or the given) version, downloaded to the cache.
+    let fetch = |provider: Provider, project: String, version: Option<String>| {
+        let (providers, engine, cache) = (&providers, &engine, cache.clone());
+        async move {
+            let versions = providers.versions(provider, &project, &Default::default()).await?;
+            let v = match &version {
+                Some(id) => versions.into_iter().find(|x| &x.id == id || &x.version_number == id).context("no such version")?,
+                None => versions.into_iter().next().context("the pack has no versions")?,
+            };
+            let progress = Arc::new(Progress::new());
+            let path = with_progress(launcher_modpacks::download_pack(&v, &cache, engine, progress.clone()), progress).await?;
+            anyhow::Ok((path, v))
+        }
+    };
+    match cmd {
+        PackCmd::Info { file } => print_pack(&launcher_modpacks::read_pack(&file, &providers).await?),
+        PackCmd::Install { source, dir, provider, version } => {
+            let (path, src) = match provider {
+                None => (PathBuf::from(&source), None),
+                Some(p) => {
+                    let provider = parse_provider(&p).map_err(anyhow::Error::msg)?;
+                    let project = providers.project(provider, &source).await?;
+                    let (path, v) = fetch(provider, project.id.clone(), version).await?;
+                    let src = PackSource { provider, project_id: project.id, version_id: v.id, title: project.title, icon_url: project.icon_url };
+                    (path, Some(src))
+                }
+            };
+            let info = launcher_modpacks::read_pack(&path, &providers).await?;
+            print_pack(&info);
+            let started = Instant::now();
+            let progress = Arc::new(Progress::new());
+            let lock = with_progress(launcher_modpacks::install(&path, &info, &dir, &dir.join("minecraft"), src, &engine, progress.clone()), progress).await?;
+            println!("installed {} file(s) and {} included file(s) in {:.1?}", lock.files.len(), lock.overrides.len(), started.elapsed());
+        }
+        PackCmd::Update { dir, file, version, apply } => {
+            let lock = PackLock::load(&dir).context("no pack.json in that folder")?;
+            let (path, source) = match file {
+                Some(f) => (f, lock.source.clone().map(|s| PackSource { version_id: String::new(), ..s })),
+                None => {
+                    let src = lock.source.clone().context("the pack has no site; pass --file")?;
+                    let (path, v) = fetch(src.provider, src.project_id.clone(), version).await?;
+                    (path, Some(PackSource { version_id: v.id, ..src }))
+                }
+            };
+            let info = launcher_modpacks::read_pack(&path, &providers).await?;
+            let game = dir.join("minecraft");
+            let plan = launcher_modpacks::plan_update(&lock, &info, &path, &game)?;
+            println!("{} -> {}", plan.from_version, plan.to_version);
+            for (label, list) in [("+", &plan.added), ("~", &plan.updated), ("-", &plan.removed), ("kept (changed by you)", &plan.kept_changed), ("config", &plan.configs_written), ("config kept (edited by you)", &plan.configs_kept)] {
+                for f in list {
+                    println!("{label} {f}");
+                }
+            }
+            if apply {
+                let progress = Arc::new(Progress::new());
+                with_progress(launcher_modpacks::apply_update(&lock, &info, &path, &dir, &game, source, &engine, progress.clone()), progress).await?;
+                println!("updated");
+            }
+        }
+        PackCmd::Export { dir, out, format, name, version, game, loader, include } => {
+            let format = match format.as_str() {
+                "modrinth" => PackFormat::Modrinth,
+                "curseforge" => PackFormat::CurseForge,
+                _ => anyhow::bail!("use modrinth or curseforge"),
+            };
+            let loader = loader
+                .map(|l| l.split_once(':').map(|(k, v)| PackLoader { kind: k.into(), version: v.into() }).context("use --loader kind:version"))
+                .transpose()?;
+            let game_dir = dir.join("minecraft");
+            let items = content_manager(&game_dir).list(loader.as_ref().map(|l| l.kind.as_str()))?;
+            let opts = launcher_modpacks::ExportOptions { format, name, version, summary: String::new(), author: String::new(), game_version: game, loader, include };
+            let r = launcher_modpacks::export(&game_dir, &items, &opts, &providers, &out).await?;
+            println!("wrote {} ({:.1} MiB): {} linked, {} bundled", r.path.display(), r.size as f64 / 1048576.0, r.linked, r.bundled.len());
+            for b in &r.bundled {
+                println!("  bundled {b}");
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn saves_cmd(cmd: SavesCmd) -> anyhow::Result<()> {
+    match cmd {
+        SavesCmd::Worlds { game_dir } => {
+            for w in launcher_saves::list_worlds(&game_dir) {
+                println!("{:<24} {:<28} {:<10} {:<10} {:>8.1} MiB", w.folder, w.name, w.game_mode.unwrap_or_default(), w.version.unwrap_or_default(), w.size as f64 / 1048576.0);
+            }
+        }
+        SavesCmd::Backup { world, game_dir } => {
+            let backups = game_dir.parent().unwrap_or(&game_dir).join("backups");
+            let b = launcher_saves::backup_world(&game_dir, &world, &backups)?;
+            println!("{} ({:.1} MiB)", b.path.display(), b.size as f64 / 1048576.0);
+        }
+        SavesCmd::Servers { game_dir } => {
+            for s in launcher_saves::list_servers(&game_dir)? {
+                match launcher_saves::ping(&s.ip).await {
+                    Ok(st) => println!("{:<24} {:<32} {}/{} {} {} ms", s.name, s.ip, st.online, st.max, st.version, st.latency_ms),
+                    Err(e) => println!("{:<24} {:<32} {e}", s.name, s.ip),
+                }
+            }
+        }
+        SavesCmd::Ping { address } => {
+            let st = launcher_saves::ping(&address).await?;
+            println!("{}/{} online, {}, {} ms\n{}", st.online, st.max, st.version, st.latency_ms, st.motd);
+        }
+    }
+    Ok(())
+}
+
 fn print_plan(plan: &launcher_mods::InstallPlan) {
     for f in &plan.files {
         match &f.required_by {
@@ -434,7 +663,7 @@ fn print_plan(plan: &launcher_mods::InstallPlan) {
 async fn apply_with_progress(plan: &launcher_mods::InstallPlan, cm: &ContentManager, concurrency: usize) -> anyhow::Result<Vec<String>> {
     let progress = Arc::new(Progress::default());
     let reporter = tokio::spawn(report_progress(progress.clone()));
-    let r = launcher_mods::apply(plan, cm, &engine(concurrency, VerifyExisting::Hash)?, progress).await;
+    let r = launcher_mods::apply(plan, cm, &content_engine(&providers(), concurrency, VerifyExisting::Hash)?, progress).await;
     reporter.abort();
     eprintln!();
     Ok(r?)
@@ -450,7 +679,10 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let layout = match cli.data {
         Some(d) => Layout::new(d),
-        None => Layout::platform_default().context("cannot determine data directory; pass --data")?,
+        None => {
+            let default = Layout::platform_default().context("cannot determine data directory; pass --data")?;
+            Layout::new(launcher_mc::location::resolve(default.root())?)
+        }
     };
 
     match cli.cmd {
@@ -512,13 +744,15 @@ async fn main() -> anyhow::Result<()> {
             );
         }
         Cmd::Mods { cmd } => mods_cmd(cmd, cli.concurrency).await?,
+        Cmd::Pack { cmd } => pack_cmd(cmd, cli.concurrency, &layout).await?,
+        Cmd::Saves { cmd } => saves_cmd(cmd).await?,
         Cmd::Account { cmd } => {
             let accounts = accounts(&layout)?;
             match cmd {
                 AccountCmd::Login { client_id } => {
-                    let client_id = client_id.ok_or(launcher_auth::AuthError::MissingClientId)?;
+                    let client_id = client_id.unwrap_or_default();
                     let acc = accounts
-                        .add_with_device_code(&client_id, |code| {
+                        .add_with_device_code(launcher_auth::client_id_or_default(&client_id), |code| {
                             println!("{}", code.message);
                             println!("(code: {}  at {})  waiting...", code.user_code, code.verification_uri);
                         })

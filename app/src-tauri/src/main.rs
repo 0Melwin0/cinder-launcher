@@ -3,7 +3,10 @@
 
 mod commands;
 mod content;
+mod contents;
+mod data_folder;
 mod game;
+mod packs;
 mod settings;
 mod state;
 mod tasks;
@@ -24,7 +27,14 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            let state = state::AppState::new(started).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            let state = match state::AppState::new(started) {
+                Ok(s) => s,
+                Err(e) => {
+                    // No window yet: without this the app would just not open.
+                    data_folder::show_error(&e);
+                    std::process::exit(1);
+                }
+            };
             tracing::info!(data = %state.layout.root().display(), setup_ms = started.elapsed().as_millis() as u64, "core ready");
             app.manage(Arc::new(state));
             Ok(())
@@ -42,6 +52,10 @@ fn main() {
             commands::delete_instance,
             commands::open_instance_folder,
             commands::open_data_folder,
+            data_folder::data_folder_status,
+            data_folder::data_folder_check,
+            data_folder::data_folder_change,
+            data_folder::data_folder_delete_old,
             commands::set_instance_icon,
             commands::instance_icon,
             commands::list_versions,
@@ -61,6 +75,9 @@ fn main() {
             commands::get_settings,
             commands::save_settings,
             commands::java_list,
+            commands::java_releases,
+            commands::java_install,
+            commands::java_remove,
             commands::set_background,
             commands::clear_background,
             commands::background_src,
@@ -79,6 +96,33 @@ fn main() {
             content::content_apply_updates,
             content::content_add_files,
             content::open_content_folder,
+            packs::pack_read_file,
+            packs::pack_fetch,
+            packs::pack_install,
+            packs::pack_status,
+            packs::pack_versions,
+            packs::pack_plan_update,
+            packs::pack_apply_update,
+            packs::instance_game_entries,
+            packs::pack_export,
+            contents::worlds_list,
+            contents::world_backup,
+            contents::world_backups,
+            contents::world_restore,
+            contents::world_backup_delete,
+            contents::world_delete,
+            contents::world_open_folder,
+            contents::screenshots_list,
+            contents::screenshot_delete,
+            contents::screenshot_open,
+            contents::servers_list,
+            contents::servers_save,
+            contents::server_ping,
+            contents::account_wardrobe,
+            contents::account_upload_skin,
+            contents::account_set_skin_url,
+            contents::account_reset_skin,
+            contents::account_set_cape,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start the application");

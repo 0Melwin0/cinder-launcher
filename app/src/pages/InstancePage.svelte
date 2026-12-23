@@ -7,13 +7,30 @@
   import Icon from "../components/Icon.svelte";
   import Modal from "../components/Modal.svelte";
   import ContentTab from "../components/ContentTab.svelte";
-  import { api, errorText, type InstanceDetails, type LogLine } from "../lib/api";
+  import WorldsTab from "../components/WorldsTab.svelte";
+  import ScreenshotsTab from "../components/ScreenshotsTab.svelte";
+  import ServersTab from "../components/ServersTab.svelte";
+  import PackPanel from "../components/PackPanel.svelte";
+  import ExportDialog from "../components/ExportDialog.svelte";
+  import { api, errorText, type InstanceDetails, type JavaView, type LogLine } from "../lib/api";
   import { app, go, toast, kickTasks } from "../lib/store.svelte";
   import { duration, loaderName, relativeTime } from "../lib/format";
 
-  let { id, tab = "overview" }: { id: string; tab?: "overview" | "content" | "settings" | "logs" } = $props();
+  type Tab = "overview" | "content" | "worlds" | "screenshots" | "servers" | "settings" | "logs";
+  let { id, tab = "overview" }: { id: string; tab?: Tab } = $props();
+  let exportOpen = $state(false);
+  const tabs: [Tab, string][] = [
+    ["overview", "Overview"],
+    ["content", "Content"],
+    ["worlds", "Worlds"],
+    ["screenshots", "Screenshots"],
+    ["servers", "Servers"],
+    ["settings", "Settings"],
+    ["logs", "Logs"],
+  ];
 
   let inst = $state<InstanceDetails | null>(null);
+  let javas = $state<JavaView[]>([]);
   let error = $state<string | null>(null);
   let current = $state(untrack(() => tab));
   // A new route to this same page (e.g. "open logs on launch") switches the tab.
@@ -22,6 +39,16 @@
     const t = tab;
     untrack(() => (current = t));
   });
+  $effect(() => {
+    if (current === "settings") api.javaList().then((l) => (javas = l)).catch(() => {});
+  });
+  async function browseJava() {
+    const path = await open({ multiple: false, filters: [{ name: "Java", extensions: navigator.userAgent.includes("Windows") ? ["exe"] : ["*"] }] });
+    if (typeof path === "string") {
+      form.javaPath = path;
+      dirty = true;
+    }
+  }
 
   // Settings form (strings so empty = default).
   // Launch overrides: `use` = follow the global setting.
@@ -173,9 +200,10 @@
   }
   async function doDelete() {
     try {
-      const where = await api.deleteInstance(id);
+      const name = inst?.config.name ?? "Instance";
+      await api.deleteInstance(id);
       deleteOpen = false;
-      toast(`Moved to trash: ${where}`, "info", 7000);
+      toast(`${name} was deleted`);
       go({ name: "library" });
     } catch (e) {
       toast(errorText(e), "error");
@@ -224,8 +252,8 @@
     {/if}
 
     <nav class="tabs">
-      {#each [["overview", "Overview"], ["content", "Content"], ["settings", "Settings"], ["logs", "Logs"]] as [k, label]}
-        <button class={[{ active: current === k }]} onclick={() => (current = k as typeof current)}>{label}</button>
+      {#each tabs as [k, label]}
+        <button class={[{ active: current === k }]} onclick={() => (current = k)}>{label}</button>
       {/each}
     </nav>
 
@@ -240,11 +268,19 @@
         <button onclick={() => api.openInstanceFolder(id)}><Icon name="folder" size={16} /> Open folder</button>
         <button onclick={repair} disabled={inst.busy}><Icon name="wrench" size={16} /> Verify & repair files</button>
         <button onclick={() => { cloneName = `${inst!.config.name} (copy)`; cloneOpen = true; }}><Icon name="copy" size={16} /> Copy</button>
+        <button onclick={() => (exportOpen = true)}><Icon name="upload" size={16} /> Export as modpack</button>
         <button class="danger-ghost" onclick={() => (deleteOpen = true)}><Icon name="trash" size={16} /> Delete</button>
       </div>
       <div class="muted path">{inst.game_dir}</div>
+      <PackPanel {id} running={gs?.state === "running"} />
     {:else if current === "content"}
       <ContentTab {id} vanilla={inst.config.loader.type === "vanilla"} />
+    {:else if current === "worlds"}
+      <WorldsTab {id} running={gs?.state === "running"} />
+    {:else if current === "screenshots"}
+      <ScreenshotsTab {id} />
+    {:else if current === "servers"}
+      <ServersTab {id} running={gs?.state === "running"} />
     {:else if current === "settings"}
       <div class="settings">
         <section class="card pad">
@@ -281,7 +317,18 @@
             <label class="field"><span>Maximum memory (MB)</span><input type="number" min="512" step="256" bind:value={form.maxMem} oninput={() => (dirty = true)} placeholder="Default ({app.settings?.default_max_memory_mb})" /></label>
             <label class="field"><span>Minimum memory (MB)</span><input type="number" min="0" step="256" bind:value={form.minMem} oninput={() => (dirty = true)} placeholder="JVM default" /></label>
           </div>
-          <label class="field"><span>Java executable</span><input bind:value={form.javaPath} oninput={() => (dirty = true)} placeholder="Automatic (the runtime Mojang recommends for this version)" /></label>
+          <div class="field">
+            <span>Java</span>
+            <div class="javapick">
+              <select bind:value={form.javaPath} onchange={() => (dirty = true)} aria-label="Java for this instance">
+                <option value="">Automatic (recommended)</option>
+                {#each javas as j}<option value={j.path}>Java {j.major} · {j.vendor} {j.version}{j.managed ? " (by Cinder)" : ""}</option>{/each}
+                {#if form.javaPath && !javas.some((j) => j.path === form.javaPath)}<option value={form.javaPath}>{form.javaPath}</option>{/if}
+              </select>
+              <button onclick={browseJava}><Icon name="folder" size={14} /> Browse…</button>
+            </div>
+            <span class="muted small">Get other versions in Settings → Java.</span>
+          </div>
           <label class="field"><span>Extra JVM arguments</span><input bind:value={form.jvmArgs} oninput={() => (dirty = true)} placeholder="e.g. -XX:+UseZGC" spellcheck="false" /></label>
           {#if app.settings?.jvm_args}<p class="muted small">Added after the global arguments: <span class="mono">{app.settings.jvm_args}</span></p>{/if}
         </section>
@@ -350,12 +397,24 @@
 {/if}
 {#if deleteOpen && inst}
   <Modal title="Delete instance?" onclose={() => (deleteOpen = false)} width={440}>
-    <p>“{inst.config.name}” and its worlds will be moved to the launcher's trash folder. You can restore it from there until the trash is emptied.</p>
-    <div class="modal-actions"><button class="ghost" onclick={() => (deleteOpen = false)}>Cancel</button><button class="danger" onclick={doDelete}>Move to trash</button></div>
+    <p>“{inst.config.name}” will be permanently deleted, with its worlds, world backups, mods, screenshots and settings. This can't be undone.</p>
+    <div class="modal-actions"><button class="ghost" onclick={() => (deleteOpen = false)}>Cancel</button><button class="danger" onclick={doDelete}>Delete permanently</button></div>
   </Modal>
 {/if}
 
+{#if exportOpen && inst}
+  <ExportDialog {id} name={inst.config.name} onclose={() => (exportOpen = false)} />
+{/if}
+
 <style>
+  .javapick {
+    display: flex;
+    gap: 8px;
+  }
+  .javapick select {
+    flex: 1;
+    min-width: 0;
+  }
   .back {
     margin-bottom: 14px;
   }

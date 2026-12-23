@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/launcher-download", "crates/launcher-mc", "crates/launcher-java", "crates/launcher-launch", "crates/launcher-auth", "crates/launcher-instance", "crates/launcher-loaders", "crates/launcher-providers", "crates/launcher-mods", "crates/launcher-cli", "app/src-tauri"]
+members = ["crates/launcher-download", "crates/launcher-mc", "crates/launcher-java", "crates/launcher-launch", "crates/launcher-auth", "crates/launcher-instance", "crates/launcher-loaders", "crates/launcher-providers", "crates/launcher-mods", "crates/launcher-modpacks", "crates/launcher-saves", "crates/launcher-cli", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -33,6 +33,9 @@ launcher-instance = { path = "crates/launcher-instance" }
 launcher-loaders = { path = "crates/launcher-loaders" }
 launcher-providers = { path = "crates/launcher-providers" }
 launcher-mods = { path = "crates/launcher-mods" }
+launcher-modpacks = { path = "crates/launcher-modpacks" }
+launcher-saves = { path = "crates/launcher-saves" }
+flate2 = "1"
 
 [profile.release]
 lto = "thin"

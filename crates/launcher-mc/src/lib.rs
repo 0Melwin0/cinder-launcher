@@ -4,6 +4,7 @@
 pub mod assets;
 pub mod install;
 pub mod layout;
+pub mod location;
 pub mod manifest;
 pub mod maven;
 pub mod rules;

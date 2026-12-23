@@ -10,7 +10,7 @@ use reqwest::{header, StatusCode};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as StdMutex, Weak};
+use std::sync::{Arc, Mutex as StdMutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{Mutex, Semaphore};
@@ -80,8 +80,30 @@ pub struct Engine {
     inner: Arc<Inner>,
 }
 
+/// An API key for one file host and its subdomains.
+struct HostKey {
+    domain: String,
+    header: header::HeaderName,
+    value: header::HeaderValue,
+}
+
+impl HostKey {
+    /// HTTPS only, so the key is never sent in the clear (loopback is for tests).
+    fn applies_to(&self, url: &reqwest::Url) -> bool {
+        let Some(host) = url.host_str() else { return false };
+        let ours = host == self.domain || host.strip_suffix(&self.domain).is_some_and(|h| h.ends_with('.'));
+        ours && (url.scheme() == "https" || host == "127.0.0.1")
+    }
+}
+
+const MAX_REDIRECTS: usize = 10;
+
 struct Inner {
     client: reqwest::Client,
+    /// Follows no redirects: used with `host_key`, whose header must be
+    /// decided again for every hop.
+    no_redirect: reqwest::Client,
+    host_key: Arc<RwLock<Option<HostKey>>>,
     cfg: EngineConfig,
     permits: Semaphore,
     /// Per-destination locks so concurrent batches never write the same file twice.
@@ -134,21 +156,40 @@ enum AttemptError {
 
 impl Engine {
     pub fn new(cfg: EngineConfig) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder()
-            .user_agent(&cfg.user_agent)
-            .connect_timeout(cfg.connect_timeout)
-            .read_timeout(cfg.read_timeout)
-            .pool_max_idle_per_host(cfg.max_concurrent)
-            .pool_idle_timeout(Duration::from_secs(90))
-            .tcp_nodelay(true)
-            .build()?;
-        Ok(Self::with_client(client, cfg))
-    }
-
-    pub fn with_client(client: reqwest::Client, cfg: EngineConfig) -> Self {
-        Self {
+        let builder = || {
+            reqwest::Client::builder()
+                .user_agent(&cfg.user_agent)
+                .connect_timeout(cfg.connect_timeout)
+                .read_timeout(cfg.read_timeout)
+                .pool_max_idle_per_host(cfg.max_concurrent)
+                .pool_idle_timeout(Duration::from_secs(90))
+                .tcp_nodelay(true)
+        };
+        let client = builder().build()?;
+        let no_redirect = builder().redirect(reqwest::redirect::Policy::none()).build()?;
+        Ok(Self {
             inner: Arc::new(Inner {
                 client,
+                no_redirect,
+                host_key: Arc::default(),
+                permits: Semaphore::new(cfg.max_concurrent.max(1)),
+                cfg,
+                path_locks: StdMutex::new(HashMap::new()),
+                global: Progress::new(),
+                limiter: RateLimiter::new(),
+            }),
+        })
+    }
+
+    /// An engine that checks existing files differently, sharing this one's
+    /// connections and host key.
+    pub fn with_verify(&self, verify_existing: VerifyExisting) -> Self {
+        let cfg = EngineConfig { verify_existing, ..self.inner.cfg.clone() };
+        Self {
+            inner: Arc::new(Inner {
+                client: self.inner.client.clone(),
+                no_redirect: self.inner.no_redirect.clone(),
+                host_key: self.inner.host_key.clone(),
                 permits: Semaphore::new(cfg.max_concurrent.max(1)),
                 cfg,
                 path_locks: StdMutex::new(HashMap::new()),
@@ -156,6 +197,17 @@ impl Engine {
                 limiter: RateLimiter::new(),
             }),
         }
+    }
+
+    /// Send `header: key` with downloads from `domain` and its subdomains, and
+    /// nowhere else, even after a redirect. `None` stops sending it.
+    pub fn set_host_key(&self, domain: &str, header: &'static str, key: Option<&str>) {
+        let host_key = key.and_then(|k| {
+            let mut value = header::HeaderValue::from_str(k.trim()).ok()?;
+            value.set_sensitive(true);
+            Some(HostKey { domain: domain.into(), header: header::HeaderName::from_static(header), value })
+        });
+        *self.inner.host_key.write().unwrap() = host_key;
     }
 
     /// Limit total download speed (bytes per second; 0 = unlimited). Takes
@@ -345,6 +397,43 @@ impl Inner {
         half + Duration::from_millis(random_below(half.as_millis() as u64))
     }
 
+    /// The key header for this URL, if one is set for its host.
+    fn key_for(&self, url: &reqwest::Url) -> Option<(header::HeaderName, header::HeaderValue)> {
+        let k = self.host_key.read().unwrap();
+        k.as_ref().filter(|k| k.applies_to(url)).map(|k| (k.header.clone(), k.value.clone()))
+    }
+
+    async fn get(&self, url: &str, offset: u64) -> Result<reqwest::Response, reqwest::Error> {
+        let range = |req: reqwest::RequestBuilder| match offset {
+            0 => req,
+            n => req.header(header::RANGE, format!("bytes={n}-")),
+        };
+        let Some(mut at) = reqwest::Url::parse(url).ok().filter(|u| self.key_for(u).is_some()) else {
+            return range(self.client.get(url)).send().await;
+        };
+        for hop in 0.. {
+            let mut req = range(self.no_redirect.get(at.clone()));
+            if let Some((name, value)) = self.key_for(&at) {
+                req = req.header(name, value);
+            }
+            let resp = req.send().await?;
+            let next = resp
+                .status()
+                .is_redirection()
+                .then(|| resp.headers().get(header::LOCATION)?.to_str().ok())
+                .flatten()
+                .and_then(|l| at.join(l).ok())
+                .filter(|n| matches!(n.scheme(), "http" | "https"));
+            match next {
+                Some(n) if hop < MAX_REDIRECTS => at = n,
+                // Not a redirect, or one that can't be followed: a 3xx is
+                // reported as a failed status by the caller.
+                _ => return Ok(resp),
+            }
+        }
+        unreachable!()
+    }
+
     async fn attempt(&self, url: &str, job: &Job, part: &Path, progress: &Progress) -> Result<(), AttemptError> {
         let io = |e| AttemptError::Fatal(DownloadError::io(part, e));
 
@@ -358,11 +447,7 @@ impl Inner {
             offset = 0;
         }
 
-        let mut req = self.client.get(url);
-        if offset > 0 {
-            req = req.header(header::RANGE, format!("bytes={offset}-"));
-        }
-        let resp = req.send().await.map_err(|e| classify_network(url, e))?;
+        let resp = self.get(url, offset).await.map_err(|e| classify_network(url, e))?;
         let status = resp.status();
 
         if status == StatusCode::RANGE_NOT_SATISFIABLE {
@@ -373,7 +458,10 @@ impl Inner {
             });
         }
         if !status.is_success() {
-            let err = DownloadError::Status { url: url.into(), status: status.as_u16() };
+            let err = match status {
+                StatusCode::UNAUTHORIZED => DownloadError::KeyNeeded { url: url.into() },
+                _ => DownloadError::Status { url: url.into(), status: status.as_u16() },
+            };
             return Err(if is_retryable_status(status) {
                 AttemptError::Retry { err, after: retry_after(&resp, self.cfg.max_backoff * 2) }
             } else {
@@ -498,4 +586,26 @@ fn random_below(n: u64) -> u64 {
         return 0;
     }
     std::collections::hash_map::RandomState::new().hash_one(std::time::Instant::now()) % n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_key_stays_on_its_domain() {
+        let k = HostKey {
+            domain: "forgecdn.net".into(),
+            header: header::HeaderName::from_static("x-api-key"),
+            value: header::HeaderValue::from_static("k"),
+        };
+        let yes = |u: &str| k.applies_to(&reqwest::Url::parse(u).unwrap());
+        assert!(yes("https://edge.forgecdn.net/files/1/2/a.jar"));
+        assert!(yes("https://forgecdn.net/a"));
+        assert!(!yes("http://edge.forgecdn.net/a"), "never in the clear");
+        assert!(!yes("https://evilforgecdn.net/a"));
+        assert!(!yes("https://forgecdn.net.evil.com/a"));
+        assert!(!yes("https://forgecdn.net@evil.com/a"));
+        assert!(!yes("https://cdn.modrinth.com/a"));
+    }
 }

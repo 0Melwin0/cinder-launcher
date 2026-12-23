@@ -22,8 +22,9 @@ marked done unless it works end to end.
 - Not yet verified on macOS / Linux (code paths exist; needs a machine)
 - Registry-based Java discovery on Windows not done (folder scan covers default installer locations)
 
-## M2 — Accounts  ✅ (code) / ⏳ (live sign-in waits on Mojang approval)
-- [ ] Azure app registration + Mojang approval — **owner action**, see `docs/AUTH_SETUP.md`
+## M2 — Accounts  ✅
+- [x] Azure app registration + Mojang approval (22 December 2026); the app ID is built in
+- [x] First real sign-in confirmed (23 December 2026)
 - [x] Device-code flow, Xbox/XSTS/Minecraft token chain, refresh with token rotation, profile/ownership
 - [x] Readable errors for XSTS codes, declined/expired codes, revoked refresh tokens, unapproved app
 - [x] OS keyring storage (chunked for the Windows 2.5 KB limit), multiple accounts, default account
@@ -82,10 +83,33 @@ filtering against live Modrinth, glyph icons). A test runs a real process throug
 wrapper with an environment variable; a speed-limit test checks the limiter. Pre-launch
 and post-exit commands were not run in a full game launch.
 
-## M6 — Modpacks
-- [ ] `.mrpack` import/export, CurseForge zip import/export
-- [ ] Modpack update with diff preview, config preservation
+## M6 — Modpacks ✅ (except importing other launchers' folders)
+- [x] Install `.mrpack` and CurseForge zips as a new instance, from a file or from Discover's Modpacks tab
+- [x] Update a pack with a preview of what changes; config files and mods the player edited are kept, mods they added are never touched, disabled files stay disabled
+- [x] Updates download into a staging folder first, so a failed download leaves the instance as it was
+- [x] Export an instance as `.mrpack` or CurseForge zip: known files are linked, others bundled; the player picks which folders to include
+- [x] Safety: paths outside the instance are refused, downloads from hosts other than Modrinth/GitHub/GitLab are flagged, CurseForge files that can't be downloaded by apps are listed with their pages
 - [ ] Import from Prism/MultiMC/CurseForge/vanilla launcher folders
+
+## M6.5 — Instance contents ✅
+- [x] Worlds: list with name, mode, version, size and icon; zip backups; restore (the current world is backed up first); delete to the trash; open folders
+- [x] Data folder can be moved to another place from Settings → About, with the old copy kept until deleted
+- [x] Download, update and remove any Java version (Eclipse Temurin) from Settings → Java; pick one per instance from a list
+- [x] First-run tour of the sidebar: shown once, can be skipped, replay from Settings → About
+- [x] Screenshots: gallery with a viewer; open, show in folder, delete to the trash
+- [x] Servers: edit the multiplayer list (unknown fields in `servers.dat` are kept), live status ping
+- [x] Skins and capes for signed-in accounts: upload (64×64 PNG, classic or slim arms), switch arms, reset, choose or hide a cape
+
+Verified live: Fabulously Optimized 15.0.0-beta.6 installed from Modrinth (50 files in
+1.9 s), then updated to 15.0.0 after editing a config, disabling a mod and adding one:
+the edit, the disabled state and the added mod survived, and a second update found
+nothing to do. The instance was exported as `.mrpack` and reinstalled identically
+(minus the disabled mod, left out on purpose). A real server answered the status ping.
+Not verified live: CurseForge pack import (needs a working CurseForge key), skins (not yet
+tried on a real account) and the new screens in the app, which build and type-check but
+were not clicked through. Known limit: when a pack update renames a mod the player had
+disabled, the new file arrives enabled. Servers reached only through a DNS SRV record
+show as offline in the status ping.
 
 ## M7 — Advanced
 - [ ] Backups, crash-log analysis, log viewer, Java diagnostics, themes, plugin API, launch hooks

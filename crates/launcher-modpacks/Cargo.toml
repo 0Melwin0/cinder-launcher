@@ -1,0 +1,24 @@
+[package]
+name = "launcher-modpacks"
+description = "Modpacks: Modrinth .mrpack and CurseForge zips. Import, update with a preview, export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+launcher-download.workspace = true
+launcher-providers.workspace = true
+launcher-mods.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+sha1.workspace = true
+hex.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
