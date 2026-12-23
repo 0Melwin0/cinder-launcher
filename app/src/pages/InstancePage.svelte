@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { open } from "@tauri-apps/plugin-dialog";
-  import InstanceIcon, { glyphs, palettes, parseIcon } from "../components/InstanceIcon.svelte";
+  import InstanceIcon, { glyphs, palettes, parseIcon, refreshIcons } from "../components/InstanceIcon.svelte";
   import PlayButton from "../components/PlayButton.svelte";
   import Icon from "../components/Icon.svelte";
   import Modal from "../components/Modal.svelte";
@@ -170,6 +170,7 @@
     if (typeof path === "string") {
       try {
         await api.setInstanceIcon(id, path);
+        refreshIcons();
       } catch (e) {
         toast(errorText(e), "error");
       }

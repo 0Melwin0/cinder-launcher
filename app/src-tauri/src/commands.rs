@@ -89,7 +89,7 @@ pub async fn sync_instances(app: AppHandle, state: S<'_>) -> Res<()> {
     let stats = blocking(move || {
         let servers = s.servers.sync().map_err(|e| e.to_string())?;
         let mut all = s.instances.sync().map_err(|e| e.to_string())?;
-        all.updated += servers.updated;
+        all.updated += servers.updated + crate::servers::fill_icons(&s);
         all.removed += servers.removed;
         Ok(all)
     })
@@ -264,28 +264,32 @@ pub fn open_data_folder(app: AppHandle, state: S<'_>) -> Res<()> {
     Ok(())
 }
 
-/// Copy an image into the instance as its icon.
+/// Copy an image into an instance (or server) folder as its icon.
+pub(crate) fn copy_icon(manager: &launcher_instance::InstanceManager, id: &str, path: &std::path::Path) -> Result<(), String> {
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() > 4 * 1024 * 1024 {
+        return Err("Icon images must be smaller than 4 MB.".into());
+    }
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
+        return Err("Choose a PNG, JPEG, WebP or GIF image.".into());
+    }
+    let inst = manager.get(id).map_err(|e| e.to_string())?;
+    // Read first: the picture may be the current icon itself.
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    for old in ["png", "jpg", "jpeg", "webp", "gif"] {
+        let _ = std::fs::remove_file(inst.dir.join(format!("icon.{old}")));
+    }
+    std::fs::write(inst.dir.join(format!("icon.{ext}")), bytes).map_err(|e| e.to_string())?;
+    manager.update(id, |c| c.icon = Some(format!("custom:{ext}"))).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Give an instance its own picture as icon.
 #[tauri::command]
 pub async fn set_instance_icon(app: AppHandle, state: S<'_>, id: String, path: PathBuf) -> Res<()> {
     let s = state.inner().clone();
-    blocking(move || {
-        let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
-        if meta.len() > 4 * 1024 * 1024 {
-            return Err("Icon images must be smaller than 4 MB.".into());
-        }
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-        if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
-            return Err("Choose a PNG, JPEG, WebP or GIF image.".into());
-        }
-        let inst = s.instances.get(&id).map_err(|e| e.to_string())?;
-        for old in ["png", "jpg", "jpeg", "webp", "gif"] {
-            let _ = std::fs::remove_file(inst.dir.join(format!("icon.{old}")));
-        }
-        std::fs::copy(&path, inst.dir.join(format!("icon.{ext}"))).map_err(|e| e.to_string())?;
-        s.instances.update(&id, |c| c.icon = Some(format!("custom:{ext}"))).map_err(|e| e.to_string())?;
-        Ok(())
-    })
-    .await?;
+    blocking(move || copy_icon(&s.instances, &id, &path)).await?;
     let _ = app.emit("instances-changed", ());
     Ok(())
 }
@@ -295,7 +299,7 @@ pub async fn set_instance_icon(app: AppHandle, state: S<'_>, id: String, path: P
 pub async fn instance_icon(state: S<'_>, id: String) -> Res<Option<String>> {
     let s = state.inner().clone();
     blocking(move || {
-        let inst = s.instances.get(&id).map_err(|e| e.to_string())?;
+        let inst = s.instances.get(&id).or_else(|e| s.servers.get(&id).map_err(|_| e)).map_err(|e| e.to_string())?;
         let Some(ext) = inst.config.icon.as_deref().and_then(|i| i.strip_prefix("custom:")) else {
             return Ok(None);
         };

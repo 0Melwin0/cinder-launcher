@@ -144,6 +144,7 @@ fn main() {
             servers::server_open,
             servers::server_make_client,
             servers::server_repair,
+            servers::server_set_icon,
             servers::server_start,
             servers::server_command,
             servers::server_stop,

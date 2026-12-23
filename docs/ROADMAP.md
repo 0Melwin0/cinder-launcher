@@ -122,6 +122,7 @@ record show as offline in the status ping.
 ## M6.7 — Local servers ✅
 - [x] Create a vanilla, Fabric, Quilt, Forge or NeoForge server, or one from an instance with its mods, settings and a copy of a world
 - [x] Client-only mods are sorted out by their own files and by Modrinth; the player sees why and can change it
+- [x] A server takes the instance's or pack's icon and shows it in the game's server list; can be changed
 - [x] Start, stop (saves the world), force stop, live console with commands
 - [x] Mods, updates and Discover work on servers as on instances; Discover leaves client-only mods out (Modrinth)
 - [x] Settings, whitelist, operators, bans and kicks without editing files

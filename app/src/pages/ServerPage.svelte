@@ -2,7 +2,8 @@
   import { listen } from "@tauri-apps/api/event";
   import ContentTab from "../components/ContentTab.svelte";
   import Icon from "../components/Icon.svelte";
-  import InstanceIcon from "../components/InstanceIcon.svelte";
+  import { open } from "@tauri-apps/plugin-dialog";
+  import InstanceIcon, { refreshIcons } from "../components/InstanceIcon.svelte";
   import Modal from "../components/Modal.svelte";
   import ServerButton from "../components/ServerButton.svelte";
   import { api, errorText, type Backup, type LogLine, type PlayerAction, type PlayersView, type ServerDetails } from "../lib/api";
@@ -234,6 +235,13 @@
   }
   const clientMemory = $derived(app.settings?.default_max_memory_mb ?? 4096);
 
+  async function setIcon(remove = false) {
+    const path = remove ? null : await open({ multiple: false, filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }] });
+    if (!remove && typeof path !== "string") return;
+    await run(() => api.host.setIcon(id, path as string | null), running ? "Saved. The game's server list shows it after a restart." : "Saved.");
+    refreshIcons();
+  }
+
   let eulaTick = $state(false);
   async function acceptEula() {
     if (await run(() => api.host.acceptEula(id))) await load();
@@ -363,6 +371,12 @@
     {:else if form}
       <section class="card form">
         <h3>Server</h3>
+        <div class="row icon">
+          <InstanceIcon {id} name={d.config.name} icon={d.config.icon ?? null} size={48} />
+          <button onclick={() => setIcon()}>Choose picture…</button>
+          {#if d.config.icon}<button class="ghost" onclick={() => setIcon(true)}>Remove</button>{/if}
+          <span class="muted small">Players see this picture in their server list.</span>
+        </div>
         <div class="grid">
           <label class="field"><span>Name</span><input bind:value={form.name} maxlength="60" /></label>
           <label class="field"><span>Message in the server list</span><input bind:value={form.motd} /></label>
@@ -456,6 +470,7 @@
   h1 { margin: 0 0 4px; font-size: 26px; }
   h3 { margin: 0 0 6px; font-size: 14px; }
   .actions, .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row.icon { margin: 4px 0 14px; }
   .grow { flex: 1; min-width: 0; }
   .small { font-size: 12px; }
   .state { display: flex; align-items: center; gap: 7px; font-size: 13px; margin-top: 6px; }

@@ -607,6 +607,8 @@ export const api = {
     open: (id: string, what: "properties" | "world" | "backups" | null = null) => invoke<void>("server_open", { id, what }),
     makeClient: (id: string) => invoke<string>("server_make_client", { id }),
     repair: (id: string) => invoke<void>("server_repair", { id }),
+    /** null removes it. */
+    setIcon: (id: string, path: string | null) => invoke<void>("server_set_icon", { id, path }),
     start: (id: string) => invoke<void>("server_start", { id }),
     command: (id: string, command: string) => invoke<void>("server_command", { id, command }),
     stop: (id: string) => invoke<void>("server_stop", { id }),

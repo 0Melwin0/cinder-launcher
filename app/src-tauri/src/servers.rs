@@ -35,6 +35,8 @@ struct Extra {
     client: Option<String>,
     /// Process id of the running server, to recognise one that outlived Cinder.
     pid: Option<u32>,
+    /// The icon was taken from the instance, or chosen; don't fill it in again.
+    icon_set: bool,
 }
 
 impl Extra {
@@ -337,6 +339,7 @@ fn fill(state: &AppState, inst: &Instance, new: &NewServer, source: Option<(Inst
             }
             launcher_server::copy_world(&from.game_dir().join("saves").join(w), &game.join(p.world().map_err(s)?)).map_err(s)?;
         }
+        server_icon_from(state, &from, inst);
         // It can only be joined with the same version and loader.
         if from.config.game_version == inst.config.game_version && from.config.loader.kind() == inst.config.loader.kind() {
             Extra::change(inst, |e| e.client = Some(from.config.id.clone()))?;
@@ -344,6 +347,80 @@ fn fill(state: &AppState, inst: &Instance, new: &NewServer, source: Option<(Inst
     }
     // Last, so the list counts the copied mods.
     state.servers.update(&inst.config.id, |c| c.java.max_memory_mb = Some(new.memory_mb.clamp(512, 65536))).map_err(s)?;
+    Ok(())
+}
+
+/// Give a server (or an instance made from one) the other's icon.
+fn take_icon(from: &Instance, manager: &launcher_instance::InstanceManager, to: &str) -> Res<()> {
+    match from.config.icon.as_deref() {
+        None => Ok(()),
+        Some(i) => match i.strip_prefix("custom:") {
+            Some(ext) => crate::commands::copy_icon(manager, to, &from.dir.join(format!("icon.{ext}"))),
+            None => manager.update(to, |c| c.icon = Some(i.to_string())).map(|_| ()).map_err(s),
+        },
+    }
+}
+
+/// Take the instance's icon, also for the in-game server list unless there is
+/// a picture for that already. A missing or odd picture stops nothing.
+fn server_icon_from(state: &AppState, from: &Instance, server: &Instance) {
+    let r = take_icon(from, &state.servers, &server.config.id).and_then(|_| {
+        let game = server.game_dir();
+        let Some(ext) = from.config.icon.as_deref().and_then(|i| i.strip_prefix("custom:")) else { return Ok(()) };
+        if game.join(launcher_server::icon::FILE).exists() {
+            return Ok(());
+        }
+        let bytes = std::fs::read(from.dir.join(format!("icon.{ext}"))).map_err(s)?;
+        launcher_server::icon::write(&game, &bytes).map_err(s)
+    });
+    if let Err(e) = r {
+        tracing::info!(error = %e, "server icon not set");
+    }
+    let _ = Extra::change(server, |e| e.icon_set = true);
+}
+
+/// Servers made before they got icons take their instance's. Returns how many
+/// changed.
+pub fn fill_icons(state: &AppState) -> usize {
+    let mut changed = 0;
+    for row in state.servers.list(&ListQuery::default()).unwrap_or_default() {
+        let Ok(server) = state.servers.get(&row.id) else { continue };
+        let extra = Extra::load(&server);
+        if extra.icon_set || server.config.icon.is_some() {
+            continue;
+        }
+        if let Some(from) = extra.client.and_then(|c| state.instances.get(&c).ok()).filter(|i| i.config.icon.is_some()) {
+            server_icon_from(state, &from, &server);
+            changed += 1;
+        }
+    }
+    changed
+}
+
+/// Choose the server's picture, in Cinder and in the game's server list.
+/// Nothing chosen removes it.
+#[tauri::command]
+pub async fn server_set_icon(app: AppHandle, state: S<'_>, id: String, path: Option<PathBuf>) -> Res<()> {
+    let inst = server(&state, &id).await?;
+    let st = state.inner().clone();
+    blocking(move || {
+        match path {
+            Some(p) => {
+                crate::commands::copy_icon(&st.servers, &id, &p)?;
+                launcher_server::icon::write(&inst.game_dir(), &std::fs::read(&p).map_err(s)?).map_err(s)?;
+            }
+            None => {
+                let file = inst.game_dir().join(launcher_server::icon::FILE);
+                if file.exists() {
+                    std::fs::remove_file(file).map_err(s)?;
+                }
+                st.servers.update(&id, |c| c.icon = None).map_err(s)?;
+            }
+        }
+        Extra::change(&inst, |e| e.icon_set = true)
+    })
+    .await?;
+    let _ = app.emit("instances-changed", ());
     Ok(())
 }
 
@@ -493,6 +570,9 @@ pub async fn server_make_client(app: AppHandle, state: S<'_>, id: String) -> Res
             return Err(e);
         }
         st.instances.update(&new.config.id, |_| {}).map_err(s)?; // counts the copied mods
+        if let Err(e) = take_icon(&inst, &st.instances, &new.config.id) {
+            tracing::info!(error = %e, "icon not copied");
+        }
         Extra::change(&inst, |e| e.client = Some(new.config.id.clone()))?;
         Ok(new)
     })

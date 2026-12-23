@@ -2,6 +2,7 @@
 //! file, what the console says, and what to copy from an instance.
 
 pub mod console;
+pub mod icon;
 pub mod players;
 mod properties;
 

@@ -35,8 +35,14 @@
 
   // Custom icons are fetched once per (id, icon) pair.
   const cache = new Map<string, Promise<string | null>>();
+  let epoch = $state(0);
+  /** Show a replaced picture right away, even one of the same type. */
+  export function refreshIcons() {
+    cache.clear();
+    epoch++;
+  }
   function customIcon(id: string, icon: string) {
-    const key = `${id}|${icon}`;
+    const key = `${id}|${icon}|${epoch}`;
     if (!cache.has(key)) cache.set(key, api.instanceIcon(id).catch(() => null));
     return cache.get(key)!;
   }
