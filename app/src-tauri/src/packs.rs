@@ -1,11 +1,11 @@
 //! Modpack commands: preview a pack (file or from Modrinth/CurseForge),
 //! install it as a new instance, update it with a preview, export one.
 
-use crate::content::{instance, list_items, providers};
+use crate::content::{identify, instance, list_items, providers};
 use crate::game;
 use crate::state::AppState;
 use launcher_instance::{Instance, Loader};
-use launcher_modpacks::{ExportOptions, ExportReport, PackFormat, PackInfo, PackLoader, PackLock, PackSource, UpdatePlan};
+use launcher_modpacks::{ExportOptions, ExportReport, MissingFile, PackFormat, PackInfo, PackLoader, PackLock, PackSource, UpdatePlan};
 use launcher_providers::{ProjectVersion, Provider, VersionFilter};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -45,6 +45,14 @@ pub struct PackPreview {
     path: String,
     info: PackInfo,
     source: Option<PackSource>,
+    /// This computer's memory, to judge the pack's recommendation by.
+    system_memory_mb: u32,
+}
+
+fn system_memory_mb() -> u32 {
+    let mut s = sysinfo::System::new();
+    s.refresh_memory();
+    (s.total_memory() / (1024 * 1024)) as u32
 }
 
 async fn read(state: &AppState, path: &Path) -> Res<PackInfo> {
@@ -55,7 +63,7 @@ async fn read(state: &AppState, path: &Path) -> Res<PackInfo> {
 #[tauri::command]
 pub async fn pack_read_file(state: S<'_>, path: String) -> Res<PackPreview> {
     let info = read(&state, Path::new(&path)).await?;
-    Ok(PackPreview { path, info, source: None })
+    Ok(PackPreview { path, info, source: None, system_memory_mb: system_memory_mb() })
 }
 
 async fn pick_version(state: &AppState, provider: Provider, project: &str, version_id: Option<&str>) -> Res<ProjectVersion> {
@@ -92,7 +100,7 @@ pub async fn pack_fetch(
     let path = fetch(&app, &state, provider, &project_id, &title, &version).await?;
     let info = read(&state, &path).await?;
     let source = PackSource { provider, project_id, version_id: version.id, title, icon_url };
-    Ok(PackPreview { path: path.display().to_string(), info, source: Some(source) })
+    Ok(PackPreview { path: path.display().to_string(), info, source: Some(source), system_memory_mb: system_memory_mb() })
 }
 
 fn in_cache(state: &AppState, path: &Path) -> bool {
@@ -116,16 +124,30 @@ async fn save_icon(state: &AppState, inst: &Instance, url: &str) -> Res<()> {
 
 /// Install a previewed pack as a new instance. Returns the instance id at
 /// once; the downloads run as a task. If they fail, the half-made instance
-/// is deleted.
+/// is deleted. `memory_mb` is the maximum memory the player settled on (none =
+/// the launcher's default).
 #[tauri::command]
-pub async fn pack_install(app: AppHandle, state: S<'_>, path: String, source: Option<PackSource>, name: Option<String>) -> Res<String> {
+pub async fn pack_install(app: AppHandle, state: S<'_>, path: String, source: Option<PackSource>, name: Option<String>, memory_mb: Option<u32>) -> Res<String> {
     let pack = PathBuf::from(&path);
     let info = read(&state, &pack).await?;
     let loader = loader_from(&info.loader)?;
     let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| info.name.clone());
     let s = state.inner().clone();
     let (n, v) = (name.clone(), info.game_version.clone());
-    let inst = tokio::task::spawn_blocking(move || s.instances.create(&n, &v, loader).map_err(|e| e.to_string()))
+    let memory = memory_mb.filter(|m| *m > 0).map(|m| m.clamp(512, 65536));
+    let min = info.min_memory_mb.filter(|m| memory.is_some_and(|max| *m <= max));
+    let (args, notes) = (launcher_launch::split_command(&info.jvm_args), info.notes.clone());
+    let inst = tokio::task::spawn_blocking(move || {
+        let inst = s.instances.create(&n, &v, loader).map_err(|e| e.to_string())?;
+        s.instances
+            .update(&inst.config.id, |c| {
+                c.java.max_memory_mb = memory;
+                c.java.min_memory_mb = min;
+                c.java.jvm_args = args;
+                c.notes = notes;
+            })
+            .map_err(|e| e.to_string())
+    })
         .await
         .map_err(|e| e.to_string())??;
     let _ = app.emit("instances-changed", ());
@@ -153,10 +175,21 @@ pub async fn pack_install(app: AppHandle, state: S<'_>, path: String, source: Op
                         tracing::info!(error = %e, "pack icon not saved");
                     }
                 }
+                if let Some(png) = launcher_modpacks::pack_icon(&pack, &info) {
+                    let saved = std::fs::write(inst2.dir.join("icon.png"), png).map_err(|e| e.to_string());
+                    if let Err(e) = saved.and_then(|_| s2.instances.update(&inst2.config.id, |c| c.icon = Some("custom:png".into())).map_err(|e| e.to_string())) {
+                        tracing::info!(error = %e, "pack icon not saved");
+                    }
+                }
                 if in_cache(&s2, &pack) {
                     let _ = std::fs::remove_file(&pack);
                 }
                 let _ = app2.emit("instances-changed", ());
+                let _ = app2.emit("content-changed", &inst2.config.id);
+                // Names and pictures for the mods; without them they show what their files say.
+                if let Err(e) = identify(&s2, &inst2).await {
+                    tracing::info!(error = %e, "could not look up the pack's mods");
+                }
                 let _ = app2.emit("content-changed", &inst2.config.id);
                 if let Err(e) = game::prepare_instance(&app2, &s2, &inst2, false).await {
                     tracing::warn!(error = %e, "preparing pack instance failed");
@@ -175,6 +208,11 @@ pub struct PackStatus {
     source: Option<PackSource>,
     files: usize,
     configs: usize,
+    /// Memory the pack recommends.
+    memory_mb: Option<u32>,
+    system_memory_mb: u32,
+    /// CurseForge files the instance doesn't have yet.
+    missing: Vec<MissingFile>,
 }
 
 /// The pack an instance was installed from, if any.
@@ -182,13 +220,52 @@ pub struct PackStatus {
 pub async fn pack_status(state: S<'_>, instance_id: String) -> Res<Option<PackStatus>> {
     let inst = instance(&state, &instance_id).await?;
     Ok(PackLock::load(&inst.dir).map(|l| PackStatus {
+        files: l.files.len() + l.overrides.keys().filter(|k| is_content(k)).count(),
+        configs: l.overrides.keys().filter(|k| !is_content(k)).count(),
+        memory_mb: l.memory_mb,
+        system_memory_mb: system_memory_mb(),
+        missing: l.still_missing(&inst.game_dir()),
         name: l.name,
         version: l.version,
         format: l.pack_format,
         source: l.source,
-        files: l.files.len(),
-        configs: l.overrides.len(),
     }))
+}
+
+/// A mod or pack among the files the pack brings itself.
+fn is_content(path: &str) -> bool {
+    ["mods/", "resourcepacks/", "shaderpacks/"].iter().any(|d| path.strip_prefix(d).is_some_and(|f| !f.contains('/')))
+}
+
+/// Download the CurseForge files the instance still misses. Returns how many
+/// can only be had from the website.
+#[tauri::command]
+pub async fn pack_get_missing(app: AppHandle, state: S<'_>, instance_id: String) -> Res<usize> {
+    if state.running.lock().unwrap().contains_key(&instance_id) {
+        return Err("Close the game before you add its mods.".into());
+    }
+    let inst = instance(&state, &instance_id).await?;
+    let p = providers(&state).await;
+    if !p.curseforge.has_key() {
+        return Err("This needs a CurseForge API key. Add yours in Settings → Accounts & services.".into());
+    }
+    let (task, progress) = state.tasks.start(format!("Missing mods → {}", inst.config.name), Some(instance_id.clone()));
+    let _ = app.emit("tasks-changed", ());
+    let r = launcher_modpacks::fetch_missing(&inst.dir, &inst.game_dir(), p, &state.engine, progress).await.map_err(|e| e.to_string());
+    state.tasks.finish(task, r.as_ref().map(|_| ()).map_err(Clone::clone));
+    let _ = app.emit("tasks-changed", ());
+    let _ = app.emit("instances-changed", ());
+    let _ = app.emit("content-changed", &instance_id);
+    Ok(r?.len())
+}
+
+/// Stop listing the missing files.
+#[tauri::command]
+pub async fn pack_dismiss_missing(state: S<'_>, instance_id: String) -> Res<()> {
+    let inst = instance(&state, &instance_id).await?;
+    let mut lock = PackLock::load(&inst.dir).ok_or("This instance wasn't installed from a modpack.")?;
+    lock.missing.clear();
+    lock.save(&inst.dir).map_err(|e| e.to_string())
 }
 
 /// Versions of the instance's pack, newest first.
@@ -325,6 +402,7 @@ pub async fn pack_export(state: S<'_>, instance_id: String, request: ExportReque
         game_version: inst.config.game_version.clone(),
         loader: loader_to(&inst.config.loader),
         include: request.include,
+        memory_mb: inst.config.java.max_memory_mb,
     };
     launcher_modpacks::export(&inst.game_dir(), &items, &opts, providers(&state).await, Path::new(&dest))
         .await

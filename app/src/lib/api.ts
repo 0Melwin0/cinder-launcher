@@ -315,6 +315,10 @@ export interface InstalledItem {
   mod_id: string | null;
   icon_url: string | null;
   source: ContentSource | null;
+  /** What the file says about itself. */
+  description: string;
+  authors: string;
+  homepage: string | null;
   warnings: string[];
 }
 export interface PlannedFile {
@@ -349,7 +353,7 @@ export interface ContentUpdate {
 
 // ---- modpacks -------------------------------------------------------------
 
-export type PackFormat = "modrinth" | "curseforge";
+export type PackFormat = "modrinth" | "curseforge" | "prism";
 export interface PackLoader {
   kind: string;
   version: string;
@@ -367,6 +371,14 @@ export interface ManualFile {
   path: string;
   page_url: string;
 }
+/** A CurseForge file that needs an API key or a download by hand. */
+export interface MissingFile {
+  project_id: string;
+  file_id: string;
+  title: string;
+  path: string | null;
+  page_url: string;
+}
 export interface PackInfo {
   format: PackFormat;
   name: string;
@@ -377,14 +389,18 @@ export interface PackInfo {
   loader: PackLoader | null;
   files: { path: string; size: number; sha1: string | null }[];
   manual: ManualFile[];
+  unresolved: MissingFile[];
   skipped: string[];
   foreign_hosts: string[];
   override_count: number;
+  memory_mb: number | null;
+  jvm_args: string;
 }
 export interface PackPreview {
   path: string;
   info: PackInfo;
   source: PackSource | null;
+  system_memory_mb: number;
 }
 export interface PackStatus {
   name: string;
@@ -393,6 +409,9 @@ export interface PackStatus {
   source: PackSource | null;
   files: number;
   configs: number;
+  memory_mb: number | null;
+  system_memory_mb: number;
+  missing: MissingFile[];
 }
 export interface UpdatePlan {
   from_version: string;
@@ -557,10 +576,14 @@ export const api = {
   contentAddFiles: (instanceId: string, kind: ContentKind, paths: string[]) => invoke<number>("content_add_files", { instanceId, kind, paths }),
   openContentFolder: (instanceId: string, kind: ContentKind) => invoke<void>("open_content_folder", { instanceId, kind }),
 
+  packGetMissing: (instanceId: string) => invoke<number>("pack_get_missing", { instanceId }),
+  packDismissMissing: (instanceId: string) => invoke<void>("pack_dismiss_missing", { instanceId }),
+  contentIcon: (instanceId: string, kind: ContentKind, filename: string) => invoke<string | null>("content_icon", { instanceId, kind, filename }),
   packReadFile: (path: string) => invoke<PackPreview>("pack_read_file", { path }),
   packFetch: (provider: Provider, projectId: string, versionId: string | null, title: string, iconUrl: string | null) =>
     invoke<PackPreview>("pack_fetch", { provider, projectId, versionId, title, iconUrl }),
-  packInstall: (path: string, source: PackSource | null, name: string | null) => invoke<string>("pack_install", { path, source, name }),
+  packInstall: (path: string, source: PackSource | null, name: string | null, memoryMb: number | null) =>
+    invoke<string>("pack_install", { path, source, name, memoryMb }),
   packStatus: (instanceId: string) => invoke<PackStatus | null>("pack_status", { instanceId }),
   packVersions: (instanceId: string) => invoke<ProjectVersion[]>("pack_versions", { instanceId }),
   packPlanUpdate: (instanceId: string, versionId: string | null, path: string | null) =>

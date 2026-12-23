@@ -1,7 +1,9 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
   import { open } from "@tauri-apps/plugin-dialog";
+  import ContentIcon from "./ContentIcon.svelte";
   import Icon from "./Icon.svelte";
+  import Modal from "./Modal.svelte";
   import { api, errorText, type ContentKind, type ContentUpdate, type InstalledItem } from "../lib/api";
   import { go, toast } from "../lib/store.svelte";
   import { bytes } from "../lib/format";
@@ -20,6 +22,24 @@
   let updates = $state<ContentUpdate[] | null>(null);
   let checking = $state(false);
   let updating = $state(false);
+  let detail = $state<InstalledItem | null>(null);
+  const site = (i: InstalledItem) => (i.source ? (i.source.provider === "modrinth" ? "Modrinth" : "CurseForge") : "Local file");
+  let opening = $state(false);
+  async function openPage(i: InstalledItem) {
+    if (!i.source) return;
+    opening = true;
+    try {
+      const page =
+        i.source.provider === "curseforge"
+          ? `https://www.curseforge.com/projects/${i.source.project_id}`
+          : (await api.contentProject(i.source.provider, i.source.project_id)).page_url;
+      await api.openUrl(page);
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      opening = false;
+    }
+  }
 
   async function load() {
     try {
@@ -137,16 +157,18 @@
         <div class="list card">
           {#each shown.filter((i) => i.kind === kind) as i (i.kind + i.filename)}
             <div class={["item", { off: !i.enabled }]}>
-              {#if i.icon_url}<img src={i.icon_url} alt="" loading="lazy" />{:else}<div class="noicon"><Icon name="cube" size={18} /></div>{/if}
+              <button class="open" onclick={() => (detail = i)} aria-label="About {i.title}">
+              <ContentIcon {id} item={i} />
               <div class="info">
                 <div class="line">
                   <b>{i.title}</b>
                   <span class="muted">{i.version}</span>
-                  {#if i.source}<span class="tag">{i.source.provider === "modrinth" ? "Modrinth" : "CurseForge"}</span>{/if}
+                  <span class={["tag", { local: !i.source }]} title={i.source ? "" : "Not linked to Modrinth or CurseForge, so Cinder can't update it."}>{site(i)}</span>
                 </div>
-                <div class="muted small mono">{i.filename} · {bytes(i.size)}</div>
+                <div class="muted small sub">{#if i.authors}<span class="by">by {i.authors}</span>{/if}<span class="mono">{i.filename} · {bytes(i.size)}</span></div>
                 {#each i.warnings as w}<div class="warn"><Icon name="alert" size={13} /> {w}</div>{/each}
               </div>
+              </button>
               {#if updateFor.has(`${i.kind}/${i.filename}`)}
                 <button class="sm primary" disabled={updating} onclick={() => applyUpdates(updateFor.get(`${i.kind}/${i.filename}`))}>
                   Update to {updateFor.get(`${i.kind}/${i.filename}`)!.latest.version_number}
@@ -165,7 +187,83 @@
   {/each}
 {/if}
 
+{#if detail}
+  <Modal title={detail.title} width={560} onclose={() => (detail = null)}>
+    <div class="about">
+      <div class="top">
+        <ContentIcon {id} item={detail} size={72} />
+        <div>
+          <div class="line"><b>{detail.version || "Unknown version"}</b> <span class={["tag", { local: !detail.source }]}>{site(detail)}</span></div>
+          {#if detail.authors}<div class="muted">by {detail.authors}</div>{/if}
+        </div>
+      </div>
+      <p class="desc">{detail.description || "This file doesn't describe itself."}</p>
+      {#if !detail.source}
+        <p class="muted small">This file isn't linked to Modrinth or CurseForge, so Cinder can't check it for updates. To update it, get the new file from its author, add it here and remove this one.</p>
+      {/if}
+      <div class="muted small mono file">{detail.filename} · {bytes(detail.size)}{detail.mod_id ? ` · ${detail.mod_id}` : ""}</div>
+      <div class="row">
+        {#if detail.source}<button disabled={opening} onclick={() => openPage(detail!)}><Icon name="external" size={14} /> {site(detail)} page</button>{/if}
+        {#if detail.homepage}<button onclick={() => api.openUrl(detail!.homepage!)} title={detail.homepage}><Icon name="external" size={14} /> Website</button>{/if}
+      </div>
+    </div>
+  </Modal>
+{/if}
+
 <style>
+  .open {
+    all: unset;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+    border-radius: var(--radius-sm);
+  }
+  .open:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+  .sub {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    min-width: 0;
+  }
+  .by {
+    flex-shrink: 0;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tag.local {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .about {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .about p {
+    margin: 0;
+  }
+  .top {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+  .desc {
+    white-space: pre-line;
+    line-height: 1.5;
+    max-height: 40vh;
+    overflow-y: auto;
+    user-select: text;
+  }
+  .file {
+    user-select: text;
+  }
   .bar {
     display: flex;
     gap: 10px;
@@ -233,23 +331,8 @@
   .item:hover {
     background: var(--surface-2);
   }
-  .item.off .info,
-  .item.off img {
+  .item.off .open {
     opacity: 0.45;
-  }
-  .item img,
-  .noicon {
-    width: 36px;
-    height: 36px;
-    border-radius: var(--radius-sm);
-    flex-shrink: 0;
-    background: var(--surface-2);
-    object-fit: cover;
-  }
-  .noicon {
-    display: grid;
-    place-items: center;
-    color: var(--text-faint);
   }
   .info {
     flex: 1;

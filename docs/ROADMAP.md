@@ -88,9 +88,13 @@ and post-exit commands were not run in a full game launch.
 - [x] Install `.mrpack` and CurseForge zips as a new instance, from a file or from Discover's Modpacks tab
 - [x] Update a pack with a preview of what changes; config files and mods the player edited are kept, mods they added are never touched, disabled files stay disabled
 - [x] Updates download into a staging folder first, so a failed download leaves the instance as it was
+- [x] Import Prism Launcher / MultiMC exports: versions, game folder, memory, Java arguments, notes, icon, and where each mod came from (launch commands are left out on purpose)
+- [x] A pack's recommended memory is shown, editable and applied at import, and shown again in the instance's settings
+- [x] CurseForge packs import without an API key: the mods that need one are listed and can be fetched later with one click
+- [x] Mods on neither site show the name, picture, authors, description and website from their own file, marked "Local file"
 - [x] Export an instance as `.mrpack` or CurseForge zip: known files are linked, others bundled; the player picks which folders to include
 - [x] Safety: paths outside the instance are refused, downloads from hosts other than Modrinth/GitHub/GitLab are flagged, CurseForge files that can't be downloaded by apps are listed with their pages
-- [ ] Import from Prism/MultiMC/CurseForge/vanilla launcher folders
+- [ ] Import straight from installed Prism/MultiMC/CurseForge/vanilla launcher folders
 
 ## M6.5 — Instance contents ✅
 - [x] Worlds: list with name, mode, version, size and icon; zip backups; restore (the current world is backed up first); delete to the trash; open folders
@@ -100,18 +104,20 @@ and post-exit commands were not run in a full game launch.
 - [x] Screenshots: gallery with a viewer; open, show in folder, delete to the trash
 - [x] Servers: edit the multiplayer list (unknown fields in `servers.dat` are kept), live status ping
 - [x] Skins and capes for signed-in accounts: upload (64×64 PNG, classic or slim arms), switch arms, reset, choose or hide a cape
-- [x] Skins tab: try skins and capes on in 3D (plain WebGL, no 3D library), and a library in `<data>/skins` that keeps every skin an account is seen wearing. Clicked through in the app with Mojang's account answers faked; wearing one on a real account isn't tried yet
+- [x] Skins tab: try skins and capes on in 3D (plain WebGL, no 3D library), and a library in `<data>/skins` that keeps every skin an account is seen wearing. Used on a real account.
 
 Verified live: Fabulously Optimized 15.0.0-beta.6 installed from Modrinth (50 files in
 1.9 s), then updated to 15.0.0 after editing a config, disabling a mod and adding one:
 the edit, the disabled state and the added mod survived, and a second update found
 nothing to do. The instance was exported as `.mrpack` and reinstalled identically
 (minus the disabled mod, left out on purpose). A real server answered the status ping.
-Not verified live: CurseForge pack import (needs a working CurseForge key), skins (not yet
-tried on a real account) and the new screens in the app, which build and type-check but
-were not clicked through. Known limit: when a pack update renames a mod the player had
-disabled, the new file arrives enabled. Servers reached only through a DNS SRV record
-show as offline in the status ping.
+One 106-mod NeoForge pack was imported from all three formats in the app. Its CurseForge
+version came in without the 97 mods that need a key.
+
+Not verified live: looking up a CurseForge pack's mods (needs a working CurseForge key;
+covered by tests against a mock server). Known limits: when a pack update renames a mod the
+player had disabled, the new file arrives enabled. Servers reached only through a DNS SRV
+record show as offline in the status ping.
 
 ## M7 — Advanced
 - [ ] Backups, crash-log analysis, log viewer, Java diagnostics, themes, plugin API, launch hooks

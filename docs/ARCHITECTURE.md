@@ -238,3 +238,19 @@ the user deletes it in Settings.
 
 If the chosen folder is missing at start (an unplugged drive), the user is asked before
 falling back to the default: an empty library must not look like lost worlds.
+
+### ADR-16: Imported packs and files nobody lists
+
+All pack formats are read into one `PackInfo`, so installing, updating and showing them is
+the same code. Prism's `.index/*.pw.toml` files are not copied; they become our own records
+of where each file came from. Launch commands in an export are never carried over: a
+downloaded pack must not be able to run programs on the player's computer.
+
+What a pack should have but doesn't (CurseForge files without an API key, or whose authors
+only allow the website) is kept in `pack.json` and shown until it's there. Updating is
+refused while files can't be looked up, because the pack would seem to have dropped them.
+
+After an import, files are looked up by hash on Modrinth and, with a key, CurseForge. For
+the rest the jar itself is the source: name, authors, description, website and picture.
+`content.json` is read and written under a lock per instance, since listing (which hashes)
+and recording happen at the same time.

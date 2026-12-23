@@ -30,7 +30,8 @@ browser in the background:
   page, filtered to the instance you picked or by version, loader and category, sorted by
   downloads, followers or rating. Install with every required dependency.
   Update everything with one button, including jars you added by hand.
-- **Modpacks.** Install Modrinth and CurseForge packs from Discover or a file. Updates
+- **Modpacks.** Install Modrinth and CurseForge packs from Discover or a file, or import a
+  Prism Launcher export, with the memory the pack recommends. Updates
   show what will change first and keep the configs you edited and the mods you added.
   Export any instance as a pack.
 - **What's inside.** Each instance has tabs for its worlds (with one-click zip backups

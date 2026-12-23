@@ -283,46 +283,114 @@ pub struct Update {
     pub latest: ProjectVersion,
 }
 
-/// Newer versions for installed content. Files added by hand are looked up
-/// on Modrinth by hash first; matches are remembered in `content.json`.
-pub async fn check_updates(providers: &Providers, content: &ContentManager, items: &[InstalledItem], target: &Target) -> Result<Vec<Update>, ModsError> {
-    // 1. Identify unknown files on Modrinth.
-    let unknown: Vec<&InstalledItem> = items.iter().filter(|i| i.source.is_none()).collect();
-    let mut sources: HashMap<String, Source> = HashMap::new(); // sha1 → source
-    if !unknown.is_empty() {
-        let found = providers.modrinth.versions_by_hash(&unknown.iter().map(|i| i.sha1.clone()).collect::<Vec<_>>()).await?;
-        let ids: Vec<String> = found.values().map(|v| v.project_id.clone()).collect::<HashSet<_>>().into_iter().collect();
-        let briefs: HashMap<String, (String, Option<String>)> = providers
-            .modrinth
-            .projects_brief(&ids)
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(id, t, icon)| (id, (t, icon)))
-            .collect();
-        let mut adopt = HashMap::new();
-        for i in &unknown {
-            if let Some(v) = found.get(&i.sha1) {
-                let (title, icon_url) = briefs.get(&v.project_id).cloned().unwrap_or_else(|| (i.title.clone(), None));
-                let src = Source {
-                    provider: Provider::Modrinth,
-                    project_id: v.project_id.clone(),
-                    version_id: v.id.clone(),
-                    version_number: v.version_number.clone(),
-                    title,
-                    icon_url,
-                    dependencies: v.dependencies.clone(),
-                };
-                adopt.insert((i.kind, i.filename.clone()), src.clone());
-                sources.insert(i.sha1.clone(), src);
-            }
-        }
-        content.adopt(&adopt)?;
+/// Find out what files are: unknown ones are looked up on Modrinth by hash,
+/// then on CurseForge (with a key), and projects without a picture get theirs. Matches are remembered
+/// in `content.json`. Returns the new or completed sources by SHA-1.
+pub async fn identify(providers: &Providers, content: &ContentManager, items: &[InstalledItem]) -> Result<HashMap<String, Source>, ModsError> {
+    let unknown: Vec<String> = items.iter().filter(|i| i.source.is_none()).map(|i| i.sha1.clone()).collect();
+    let found = if unknown.is_empty() { HashMap::new() } else { providers.modrinth.versions_by_hash(&unknown).await? };
+    let mut sources: HashMap<String, Source> = HashMap::new();
+    for i in items {
+        let src = match (&i.source, found.get(&i.sha1)) {
+            (Some(s), _) if s.provider == Provider::Modrinth && s.icon_url.is_none() => s.clone(),
+            (None, Some(v)) => Source {
+                provider: Provider::Modrinth,
+                project_id: v.project_id.clone(),
+                version_id: v.id.clone(),
+                version_number: v.version_number.clone(),
+                title: i.title.clone(),
+                icon_url: None,
+                dependencies: v.dependencies.clone(),
+            },
+            _ => continue,
+        };
+        sources.insert(i.sha1.clone(), src);
     }
-    let source_of = |i: &InstalledItem| i.source.clone().or_else(|| sources.get(&i.sha1).cloned());
+    let ids: Vec<String> = sources.values().map(|s| s.project_id.clone()).collect::<HashSet<_>>().into_iter().collect();
+    let mut briefs = HashMap::new();
+    for chunk in ids.chunks(100) {
+        for (id, title, icon) in providers.modrinth.projects_brief(chunk).await.unwrap_or_default() {
+            briefs.insert(id, (title, icon));
+        }
+    }
+    for s in sources.values_mut() {
+        if let Some((title, icon)) = briefs.get(&s.project_id) {
+            s.title = title.clone();
+            s.icon_url = icon.clone();
+        }
+    }
+    if providers.curseforge.has_key() {
+        // Modrinth's answers count even if CurseForge doesn't give any.
+        if let Err(e) = identify_curseforge(providers, content, items, &mut sources).await {
+            tracing::info!(error = %e, "CurseForge lookup failed");
+        }
+    }
+    let adopt = items.iter().filter_map(|i| Some(((i.kind, i.filename.clone()), sources.get(&i.sha1)?.clone()))).collect();
+    content.adopt(&adopt)?;
+    Ok(sources)
+}
+
+async fn identify_curseforge(
+    providers: &Providers,
+    content: &ContentManager,
+    items: &[InstalledItem],
+    sources: &mut HashMap<String, Source>,
+) -> Result<(), ModsError> {
+    // CurseForge file id → the item's SHA-1.
+    let mut files: HashMap<String, String> = HashMap::new();
+    let mut unknown = Vec::new();
+    for i in items {
+        match &i.source {
+            Some(s) if s.provider == Provider::CurseForge && s.icon_url.is_none() => {
+                files.insert(s.version_id.clone(), i.sha1.clone());
+            }
+            None if !sources.contains_key(&i.sha1) => {
+                let name = if i.enabled { i.filename.clone() } else { format!("{}{}", i.filename, crate::DISABLED_SUFFIX) };
+                unknown.push((content.folder(i.kind).join(name), i.sha1.clone()));
+            }
+            _ => {}
+        }
+    }
+    let prints: HashMap<u32, String> = tokio::task::spawn_blocking(move || {
+        unknown.into_iter().filter_map(|(path, sha1)| Some((launcher_providers::murmur::fingerprint(&std::fs::read(path).ok()?), sha1))).collect()
+    })
+    .await
+    .unwrap_or_default();
+    for (print, v) in providers.curseforge.files_by_fingerprint(&prints.keys().copied().collect::<Vec<_>>()).await? {
+        if let Some(sha1) = prints.get(&print) {
+            files.insert(v.id, sha1.clone());
+        }
+    }
+    if files.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<u64> = files.keys().filter_map(|f| f.parse().ok()).collect();
+    for info in providers.curseforge.pack_files(&ids).await? {
+        let Some(sha1) = files.get(&info.version.id) else { continue };
+        sources.insert(
+            sha1.clone(),
+            Source {
+                provider: Provider::CurseForge,
+                project_id: info.version.project_id.clone(),
+                version_id: info.version.id.clone(),
+                version_number: info.version.version_number.clone(),
+                title: info.title,
+                icon_url: info.icon_url,
+                dependencies: info.version.dependencies,
+            },
+        );
+    }
+    Ok(())
+}
+
+/// Newer versions for installed content. Files added by hand are identified
+/// first (see [`identify`]).
+pub async fn check_updates(providers: &Providers, content: &ContentManager, items: &[InstalledItem], target: &Target) -> Result<Vec<Update>, ModsError> {
+    let sources = identify(providers, content, items).await?;
+    let source_of = |i: &InstalledItem| sources.get(&i.sha1).cloned().or_else(|| i.source.clone());
 
     let mut updates = Vec::new();
-    // 2. Modrinth: one request per content kind.
+    // 1. Modrinth: one request per content kind.
     for kind in crate::KINDS {
         let Ok(filter) = target.filter(kind) else { continue };
         let mine: Vec<(&InstalledItem, Source)> = items
@@ -348,7 +416,7 @@ pub async fn check_updates(providers: &Providers, content: &ContentManager, item
             }
         }
     }
-    // 3. CurseForge: per project (needs a key).
+    // 2. CurseForge: per project (needs a key).
     if providers.curseforge.has_key() {
         for i in items {
             let Some(s) = source_of(i).filter(|s| s.provider == Provider::CurseForge) else { continue };

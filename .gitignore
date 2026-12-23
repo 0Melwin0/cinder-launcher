@@ -8,3 +8,7 @@ node_modules/
 .env.*
 *.local
 .claude/settings.local.json
+
+# modpacks lying around for testing (they hold worlds and player names)
+/*.zip
+/*.mrpack

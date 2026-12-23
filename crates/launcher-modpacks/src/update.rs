@@ -10,7 +10,7 @@
 //! - anything the pack never installed is not touched.
 
 use crate::{
-    content_meta, extract_overrides, job_for, override_hashes, safe_rel, ManualFile, PackError, PackInfo, PackLoader, PackLock,
+    check_downloads, content_meta, extract_overrides, job_for, missing_of, override_hashes, safe_rel, sources_of, ManualFile, PackError, PackInfo, PackLoader, PackLock,
     PackSource,
 };
 use launcher_download::{Engine, Progress};
@@ -74,6 +74,12 @@ fn hash_of(path: &Path) -> Option<String> {
 
 /// Compare the installed pack with a new version. Blocking: hashes files.
 pub fn plan_update(old: &PackLock, new: &PackInfo, new_pack: &Path, game_dir: &Path) -> Result<UpdatePlan, PackError> {
+    // Not knowing the new files would look like the pack dropped them all.
+    if !new.unresolved.is_empty() {
+        return Err(PackError::Invalid(
+            "Updating a CurseForge pack needs a CurseForge API key to look up its mods (Settings → Accounts & services).".into(),
+        ));
+    }
     let mut plan = UpdatePlan {
         from_version: old.version.clone(),
         to_version: new.version.clone(),
@@ -172,6 +178,11 @@ pub async fn apply_update(
         return Err(PackError::Download { failed: report.failed.len(), first: first.to_string() });
     }
 
+    let fetched: Vec<_> = new.files.iter().filter(|f| fetch.contains(f.path.as_str())).cloned().collect();
+    let mut files = check_downloads(&fetched, &staging).inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&staging);
+    })?;
+
     // Everything is here: swap files in.
     for path in &fetch {
         let rel = safe_rel(path).expect("checked");
@@ -200,19 +211,13 @@ pub async fn apply_update(
     let only: HashSet<String> = plan.configs_written.iter().cloned().collect();
     let written = {
         let (pack, dirs, game) = (new_pack.to_path_buf(), new.override_dirs.clone(), game_dir.to_path_buf());
-        tokio::task::spawn_blocking(move || extract_overrides(&pack, &dirs, &game, Some(&only)))
+        tokio::task::spawn_blocking(move || extract_overrides(&pack, &dirs, &game, Some(&only), None))
             .await
             .map_err(|e| PackError::Invalid(e.to_string()))??
     };
 
-    let content = content_meta(instance_dir, game_dir);
-    for f in &new.files {
-        if let Some((kind, src)) = &f.source {
-            if fetch.contains(f.path.as_str()) {
-                content.record(*kind, f.path.rsplit('/').next().unwrap_or(&f.path), src.clone())?;
-            }
-        }
-    }
+    content_meta(instance_dir, game_dir).record_all(sources_of(new, |p| fetch.contains(p) || plan.configs_written.iter().any(|c| c == p)))?;
+    files.extend(new.files.iter().filter_map(|f| f.sha1.clone().map(|h| (f.path.clone(), h))));
 
     // Written configs get their new hash; kept ones keep the old entry, so
     // they still count as the player's edits next time.
@@ -226,8 +231,10 @@ pub async fn apply_update(
         version: new.version.clone(),
         game_version: new.game_version.clone(),
         loader: new.loader.clone(),
-        files: new.files.iter().filter_map(|f| f.sha1.clone().map(|h| (f.path.clone(), h))).collect(),
+        files,
         overrides,
+        memory_mb: new.memory_mb,
+        missing: missing_of(new),
     };
     lock.save(instance_dir)?;
     Ok(plan)

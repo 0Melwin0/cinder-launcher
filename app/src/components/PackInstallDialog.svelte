@@ -2,7 +2,7 @@
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
   import { api, errorText, type PackInfo, type PackPreview } from "../lib/api";
-  import { go, toast, kickTasks } from "../lib/store.svelte";
+  import { app, go, toast, kickTasks } from "../lib/store.svelte";
   import { bytes, loaderName } from "../lib/format";
 
   /** `pending` resolves to the pack once it is downloaded (or read from disk). */
@@ -12,12 +12,18 @@
   let error = $state<string | null>(null);
   let name = $state("");
   let busy = $state(false);
+  // Maximum memory in MB; starts at what the pack recommends, empty = default.
+  let memory = $state<number | null>(null);
+  const tooMuch = $derived(!!preview && !!memory && memory > preview.system_memory_mb * 0.75);
+  const gb = (mb: number) => `${(mb / 1024).toFixed(1).replace(/\.0$/, "")} GB`;
+  const formatName = { modrinth: "Modrinth pack", curseforge: "CurseForge pack", prism: "Prism Launcher instance" };
 
   $effect(() => {
     pending
       .then((p) => {
         preview = p;
         name = p.info.name;
+        memory = p.info.memory_mb;
       })
       .catch((e) => (error = errorText(e)));
   });
@@ -28,7 +34,7 @@
     if (!preview) return;
     busy = true;
     try {
-      const id = await api.packInstall(preview.path, preview.source, name.trim() || null);
+      const id = await api.packInstall(preview.path, preview.source, name.trim() || null, memory || null);
       kickTasks();
       toast(`Installing ${name || preview.info.name}. Progress is in Downloads.`);
       onclose();
@@ -44,23 +50,58 @@
 {#snippet details(i: PackInfo)}
     <div class="pack">
       <p class="muted">
-        {i.version ? `Version ${i.version} · ` : ""}Minecraft {i.game_version}{i.loader ? ` · ${loaderName[i.loader.kind] ?? i.loader.kind} ${i.loader.version}` : ""}
+        {formatName[i.format]} · {i.version ? `Version ${i.version} · ` : ""}Minecraft {i.game_version}{i.loader ? ` · ${loaderName[i.loader.kind] ?? i.loader.kind} ${i.loader.version}` : ""}
         {i.author ? ` · by ${i.author}` : ""}
       </p>
       {#if i.summary}<p>{i.summary}</p>{/if}
       <p class="muted small">
-        {i.files.length} file{i.files.length === 1 ? "" : "s"} to download ({bytes(total)}), {i.override_count} config and other file{i.override_count === 1 ? "" : "s"} included
-        in the pack. It installs as a new instance; nothing else is touched.
+        {i.files.length ? `${i.files.length} file${i.files.length === 1 ? "" : "s"} to download${total ? ` (${bytes(total)})` : ""}, ` : ""}{i.override_count} file{i.override_count === 1 ? "" : "s"} included
+        in the pack (settings, worlds, bundled mods). It installs as a new instance; nothing else is touched.
       </p>
       <label class="field">
         <span>Instance name</span>
         <input bind:value={name} />
       </label>
+      <label class="field">
+        <span>Maximum memory (MB)</span>
+        <div class="mem">
+          <input type="number" min="512" max="65536" step="256" bind:value={memory} placeholder="Default ({app.settings?.default_max_memory_mb})" />
+          {#if i.memory_mb}
+            <span class="rec"><Icon name="check" size={14} /> The pack recommends <b>{i.memory_mb.toLocaleString()} MB</b> ({gb(i.memory_mb)})</span>
+            {#if memory !== i.memory_mb}<button class="sm" onclick={() => (memory = i.memory_mb)}>Use it</button>{/if}
+          {:else}
+            <span class="muted small">The pack doesn't recommend an amount.</span>
+          {/if}
+        </div>
+      </label>
+      {#if tooMuch}
+        <div class="warn">
+          <Icon name="alert" size={16} />
+          <span>This computer has {gb(preview!.system_memory_mb)} of memory. Giving the game {gb(memory!)} leaves little for everything else and can make it slower.</span>
+        </div>
+      {/if}
+      {#if i.jvm_args}<p class="muted small">Java arguments kept from the export: <span class="mono">{i.jvm_args}</span></p>{/if}
 
       {#if i.foreign_hosts.length}
         <div class="warn">
           <Icon name="alert" size={16} />
           <span>Some files come from sites other than Modrinth and GitHub: <b>{i.foreign_hosts.join(", ")}</b>. Only install packs you trust.</span>
+        </div>
+      {/if}
+      {#if i.unresolved.length}
+        <div class="warn">
+          <Icon name="alert" size={16} />
+          <div>
+            <span>
+              <b>{i.unresolved.length} mod{i.unresolved.length === 1 ? "" : "s"} can't be downloaded yet.</b> CurseForge packs only list their mods by number, and
+              looking those up needs a CurseForge API key. You can import the rest now and get {i.unresolved.length === 1 ? "it" : "them"} with one click once your key works. Until
+              then the game probably won't start.
+            </span>
+            <details>
+              <summary class="small">Which mods</summary>
+              <ul>{#each i.unresolved as m}<li><button class="link" onclick={() => api.openUrl(m.page_url)}>{m.title}</button></li>{/each}</ul>
+            </details>
+          </div>
         </div>
       {/if}
       {#if i.manual.length}
@@ -80,13 +121,13 @@
         </div>
       {/if}
       {#if i.skipped.length}
-        <p class="muted small">Left out (server-only or unknown kind): {i.skipped.join(", ")}</p>
+        <p class="muted small">Left out: {i.skipped.join(", ")}</p>
       {/if}
 
       <div class="row end">
         <button onclick={onclose}>Cancel</button>
         <button class="primary" disabled={busy} onclick={install}>
-          {#if busy}<Icon name="spinner" size={15} />{:else}<Icon name="download" size={15} />{/if} Install
+          {#if busy}<Icon name="spinner" size={15} />{:else}<Icon name="download" size={15} />{/if} {i.unresolved.length ? "Import without them" : "Install"}
         </button>
       </div>
     </div>
@@ -120,7 +161,25 @@
     border-radius: var(--radius-sm);
     background: color-mix(in srgb, #f5a524 12%, transparent);
   }
+  .mem {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .mem input {
+    width: 150px;
+  }
+  .rec {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--accent);
+    font-size: 13px;
+  }
   .warn ul {
+    max-height: 180px;
+    overflow-y: auto;
     margin: 6px 0 0;
     padding-left: 18px;
   }

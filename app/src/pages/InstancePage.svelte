@@ -64,6 +64,21 @@
     pre: hook(null), post: hook(null), wrapper: hook(null), env: "", fullscreen: "default" as "default" | "on" | "off",
   });
   let dirty = $state(false);
+  // What the instance's modpack recommends, if it came from one that does.
+  let packMemory = $state<number | null>(null);
+  $effect(() => {
+    const mine = id;
+    packMemory = null;
+    const read = () => api.packStatus(mine).then((p) => mine === id && (packMemory = p?.memory_mb ?? null)).catch(() => {});
+    read();
+    // Known only once an import is done.
+    const un = listen<string>("content-changed", (e) => {
+      if (e.payload === mine) read();
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  });
 
   async function load() {
     try {
@@ -317,6 +332,12 @@
             <label class="field"><span>Maximum memory (MB)</span><input type="number" min="512" step="256" bind:value={form.maxMem} oninput={() => (dirty = true)} placeholder="Default ({app.settings?.default_max_memory_mb})" /></label>
             <label class="field"><span>Minimum memory (MB)</span><input type="number" min="0" step="256" bind:value={form.minMem} oninput={() => (dirty = true)} placeholder="JVM default" /></label>
           </div>
+          {#if packMemory}
+            <div class="rec small">
+              <span>The modpack recommends <b>{packMemory.toLocaleString()} MB</b> as maximum memory.</span>
+              {#if form.maxMem?.toString() !== String(packMemory)}<button class="sm" onclick={() => { form.maxMem = String(packMemory); dirty = true; }}>Use it</button>{:else}<span class="muted">In use.</span>{/if}
+            </div>
+          {/if}
           <div class="field">
             <span>Java</span>
             <div class="javapick">
@@ -407,6 +428,11 @@
 {/if}
 
 <style>
+  .rec {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
   .javapick {
     display: flex;
     gap: 8px;

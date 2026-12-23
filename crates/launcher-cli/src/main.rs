@@ -514,6 +514,12 @@ fn print_pack(info: &launcher_modpacks::PackInfo) {
     for m in &info.manual {
         println!("! {} must be downloaded by hand: {}", m.filename, m.page_url);
     }
+    if let Some(mb) = info.memory_mb {
+        println!("recommended memory: {mb} MB");
+    }
+    if !info.unresolved.is_empty() {
+        println!("! {} CurseForge file(s) need an API key", info.unresolved.len());
+    }
     for h in &info.foreign_hosts {
         println!("! files from {h}");
     }
@@ -597,7 +603,7 @@ async fn pack_cmd(cmd: PackCmd, concurrency: usize, layout: &Layout) -> anyhow::
                 .transpose()?;
             let game_dir = dir.join("minecraft");
             let items = content_manager(&game_dir).list(loader.as_ref().map(|l| l.kind.as_str()))?;
-            let opts = launcher_modpacks::ExportOptions { format, name, version, summary: String::new(), author: String::new(), game_version: game, loader, include };
+            let opts = launcher_modpacks::ExportOptions { format, name, version, summary: String::new(), author: String::new(), game_version: game, loader, include, memory_mb: None };
             let r = launcher_modpacks::export(&game_dir, &items, &opts, &providers, &out).await?;
             println!("wrote {} ({:.1} MiB): {} linked, {} bundled", r.path.display(), r.size as f64 / 1048576.0, r.linked, r.bundled.len());
             for b in &r.bundled {

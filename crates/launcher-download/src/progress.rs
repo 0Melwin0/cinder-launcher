@@ -46,14 +46,15 @@ impl Progress {
         Self::default()
     }
 
-    pub(crate) fn add_planned(&self, files: u64, bytes: u64) {
+    /// Announce work done outside the engine, e.g. files unpacked from an archive.
+    pub fn add_planned(&self, files: u64, bytes: u64) {
         self.total_files.fetch_add(files, Relaxed);
         self.expected_bytes.fetch_add(bytes, Relaxed);
     }
     pub(crate) fn add_bytes(&self, n: u64) {
         self.bytes.fetch_add(n, Relaxed);
     }
-    pub(crate) fn file_downloaded(&self) {
+    pub fn file_downloaded(&self) {
         self.downloaded_files.fetch_add(1, Relaxed);
     }
     pub(crate) fn file_skipped(&self) {

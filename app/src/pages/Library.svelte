@@ -33,7 +33,7 @@
     api.categories().then((c) => (categories = c));
   });
 
-  // Import a modpack file (.mrpack from Modrinth, .zip from CurseForge).
+  // Import a modpack file (.mrpack from Modrinth, .zip from CurseForge or Prism).
   let importing = $state<Promise<PackPreview> | null>(null);
   async function importPack() {
     const path = await open({ multiple: false, filters: [{ name: "Modpacks", extensions: ["mrpack", "zip"] }] });
@@ -77,7 +77,7 @@
       <button class={[{ active: view === "grid" }]} onclick={() => setView("grid")} aria-label="Grid view"><Icon name="grid" size={16} /></button>
       <button class={[{ active: view === "list" }]} onclick={() => setView("list")} aria-label="List view"><Icon name="list" size={16} /></button>
     </div>
-    <button onclick={importPack} title="Import a Modrinth (.mrpack) or CurseForge (.zip) modpack"><Icon name="download" size={16} /> Import pack</button>
+    <button onclick={importPack} title="Import a modpack or instance exported from Modrinth (.mrpack), CurseForge or Prism Launcher (.zip)"><Icon name="download" size={16} /> Import…</button>
     <button class="primary" onclick={() => (app.newInstanceOpen = true)}><Icon name="plus" size={16} /> New</button>
   </div>
   <div class="meta muted">{items.length} instance{items.length === 1 ? "" : "s"} · {queryMs.toFixed(1)} ms</div>

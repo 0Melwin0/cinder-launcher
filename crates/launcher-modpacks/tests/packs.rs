@@ -233,6 +233,7 @@ async fn export_links_known_files_and_bundles_the_rest() {
         game_version: "26.4.1".into(),
         loader: Some(PackLoader { kind: "fabric".into(), version: "0.20.1".into() }),
         include: vec!["config".into(), "options.txt".into(), "mods".into()],
+        memory_mb: None,
     };
     let out = dir.path().join("mine.mrpack");
     let r = export(&game, &items, &opts, &providers(&server), &out).await.unwrap();
@@ -246,4 +247,111 @@ async fn export_links_known_files_and_bundles_the_rest() {
     assert_eq!(info.files[0].path, "mods/known.jar");
     assert_eq!(info.loader.unwrap().kind, "fabric");
     assert_eq!(info.override_count, 3, "mine.jar, config/x.toml, options.txt (not the disabled jar, not known.jar)");
+}
+
+fn make_zip(path: &Path, files: &[(&str, &[u8])]) {
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (n, b) in files {
+        zip.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+#[tokio::test]
+async fn imports_a_prism_export() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let zip = dir.path().join("prism.zip");
+    let index = |file: &str, name: &str, download: &str, update: &str| {
+        format!("filename = '{file}'\nname = '{name}'\nside = 'both'\nx-prismlauncher-version-number = '1.2'\n[download]\n{download}\n[update.{update}]\n")
+    };
+    let here = index("here.jar", "Here", "mode = 'url'\nhash-format = 'sha512'\nhash = '00'\nurl = 'https://cdn.modrinth.com/h'", "modrinth") + "mod-id = 'H'\nversion = 'V'";
+    let off = index("off.jar", "Off", "mode = 'metadata:curseforge'\nhash-format = 'sha1'\nhash = '00'", "curseforge") + "project-id = 7\nfile-id = 70";
+    let away = index("away.jar", "Away", &format!("hash-format = 'sha512'\nhash = '{}'\nurl = 'https://cdn.modrinth.com/a'", hex::encode(sha2::Sha512::digest(b"away"))), "modrinth") + "mod-id = 'A'\nversion = 'W'";
+    let gone = index("gone.jar", "Gone", "mode = 'metadata:curseforge'\nhash-format = 'sha1'\nhash = '00'", "curseforge") + "project-id = 8\nfile-id = 80";
+    make_zip(&zip, &[
+        ("My Pack/mmc-pack.json", br#"{"components":[{"uid":"org.lwjgl3","version":"3","dependencyOnly":true},{"uid":"net.minecraft","version":"1.21.1"},{"uid":"net.neoforged","version":"21.1.268"},{"uid":"custom.thing","cachedName":"Thing","version":"1"}],"formatVersion":1}"#),
+        ("My Pack/instance.cfg", b"[General]\nname=My Pack\niconKey=pic\nOverrideMemory=true\nMaxMemAlloc=12000\nMinMemAlloc=512\nOverrideJavaArgs=true\nJvmArgs=-XX:+UseZGC\nOverrideCommands=true\nPreLaunchCommand=calc\n"),
+        ("My Pack/pic.png", b"\x89PNG icon"),
+        ("My Pack/.minecraft/mods/here.jar", b"here"),
+        ("My Pack/.minecraft/mods/off.jar.disabled", b"off"),
+        ("My Pack/.minecraft/mods/local.jar", b"local"),
+        ("My Pack/.minecraft/options.txt", b"fov:1"),
+        ("My Pack/.minecraft/mods/.index/here.pw.toml", here.as_bytes()),
+        ("My Pack/.minecraft/mods/.index/off.pw.toml", off.as_bytes()),
+        ("My Pack/.minecraft/mods/.index/away.pw.toml", away.as_bytes()),
+        ("My Pack/.minecraft/mods/.index/gone.pw.toml", gone.as_bytes()),
+    ]);
+    let mut info = read_pack(&zip, &providers(&server)).await.unwrap();
+    assert_eq!((info.format, info.name.as_str(), info.game_version.as_str()), (PackFormat::Prism, "My Pack", "1.21.1"));
+    assert_eq!(info.loader, Some(PackLoader { kind: "neoforge".into(), version: "21.1.268".into() }));
+    assert_eq!((info.memory_mb, info.min_memory_mb, info.jvm_args.as_str()), (Some(12000), Some(512), "-XX:+UseZGC"));
+    assert_eq!(info.override_count, 4, "the index files don't count");
+    assert_eq!(info.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["mods/away.jar"]);
+    assert_eq!(info.unresolved[0].title, "Gone");
+    assert!(info.skipped.iter().any(|s| s.starts_with("Thing")) && info.skipped.iter().any(|s| s.starts_with("launch commands")));
+    assert_eq!(pack_icon(&zip, &info).unwrap(), b"\x89PNG icon");
+
+    serve(&server, &mut info, &[("mods/away.jar", b"away")]).await;
+    let inst = dir.path().join("inst");
+    let game = inst.join("minecraft");
+    std::fs::create_dir_all(&game).unwrap();
+    let progress = Arc::new(Progress::new());
+    let lock = install(&zip, &info, &inst, &game, None, &engine(), progress.clone()).await.unwrap();
+    assert_eq!(progress.snapshot().fraction(), 1.0);
+    assert!(!game.join("mods/.index").exists());
+    assert_eq!(lock.files["mods/away.jar"], sha1(b"away"));
+    assert_eq!(lock.still_missing(&game).len(), 1);
+    let items = launcher_mods::ContentManager::new(&game, inst.join("content.json")).list(Some("neoforge")).unwrap();
+    let seen: Vec<_> = items.iter().map(|i| (i.title.as_str(), i.enabled, i.source.as_ref().map(|s| s.project_id.as_str()))).collect();
+    assert_eq!(seen, [("Away", true, Some("A")), ("Here", true, Some("H")), ("local", true, None), ("Off", false, Some("7"))]);
+
+    // A damaged download is caught.
+    info.files[0].sha512 = Some("bad".into());
+    let other = dir.path().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    assert!(install(&zip, &info, &other, &other.join("minecraft"), None, &engine(), Arc::new(Progress::new())).await.unwrap_err().to_string().contains("checksum"));
+}
+
+#[tokio::test]
+async fn curseforge_pack_without_a_key_can_be_completed_later() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let zip = dir.path().join("cf.zip");
+    make_zip(&zip, &[
+        ("manifest.json", br#"{"minecraft":{"version":"1.21.1","modLoaders":[{"id":"neoforge-21.1.268","primary":true}],"recommendedRam":12000},"manifestType":"minecraftModpack","manifestVersion":1,"name":"CF","version":"1","author":"","files":[{"projectID":5,"fileID":50,"required":true},{"projectID":6,"fileID":60,"required":true}],"overrides":"overrides"}"#),
+        ("modlist.html", b"<ul><li><a href=\"https://www.curseforge.com/projects/5\">Tom &amp; Co (by Tom)</a></li></ul>"),
+        ("overrides/mods/local.jar", b"local"),
+    ]);
+    let keyless = providers(&server);
+    let info = read_pack(&zip, &keyless).await.unwrap();
+    assert_eq!(info.memory_mb, Some(12000));
+    assert_eq!(info.unresolved.iter().map(|u| u.title.as_str()).collect::<Vec<_>>(), ["Tom & Co (by Tom)", "Project 6"]);
+    let inst = dir.path().join("inst");
+    let game = inst.join("minecraft");
+    std::fs::create_dir_all(&game).unwrap();
+    let lock = install(&zip, &info, &inst, &game, None, &engine(), Arc::new(Progress::new())).await.unwrap();
+    assert_eq!((lock.missing.len(), lock.memory_mb), (2, Some(12000)));
+    // Updating without a key must not look like the pack dropped its mods.
+    assert!(plan_update(&lock, &info, &zip, &game).unwrap_err().to_string().contains("API key"));
+
+    let file = |id: u64, project: u64, name: &str, url: serde_json::Value, sha: String| json!({ "id": id, "modId": project, "displayName": name, "fileName": format!("{name}.jar"),
+        "releaseType": 1, "fileDate": "2026-01-01", "fileLength": 3, "downloadUrl": url, "gameVersions": ["1.21.1"], "hashes": [{ "value": sha, "algo": 1 }], "dependencies": [] });
+    Mock::given(method("POST")).and(path("/mods/files")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [
+        file(50, 5, "tom", json!(format!("{}/tom.jar", server.uri())), sha1(b"tom")), file(60, 6, "web", json!(null), sha1(b"web")) ] }))).mount(&server).await;
+    Mock::given(method("POST")).and(path("/mods")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [
+        { "id": 5, "name": "Tom", "slug": "tom", "summary": "", "downloadCount": 1.0, "dateModified": "2026-01-01", "authors": [], "categories": [], "classId": 6, "links": {}, "logo": { "thumbnailUrl": "https://x/i.png" } },
+        { "id": 6, "name": "Web", "slug": "web", "summary": "", "downloadCount": 1.0, "dateModified": "2026-01-01", "authors": [], "categories": [], "classId": 6, "links": { "websiteUrl": "https://www.curseforge.com/minecraft/mc-mods/web" } } ] }))).mount(&server).await;
+    Mock::given(method("GET")).and(path("/tom.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"tom".to_vec())).mount(&server).await;
+    let keyed = providers(&server);
+    keyed.curseforge.set_key(Some("k".into()));
+    let left = fetch_missing(&inst, &game, &keyed, &engine(), Arc::new(Progress::new())).await.unwrap();
+    assert_eq!(left.iter().map(|m| m.path.as_deref().unwrap()).collect::<Vec<_>>(), ["mods/web.jar"], "only the website has it");
+    assert!(game.join("mods/tom.jar").is_file());
+    let items = launcher_mods::ContentManager::new(&game, inst.join("content.json")).list(None).unwrap();
+    assert_eq!(items.iter().find(|i| i.filename == "tom.jar").unwrap().icon_url.as_deref(), Some("https://x/i.png"));
+    // Adding it by hand settles the list.
+    std::fs::write(game.join("mods/web.jar"), b"web").unwrap();
+    assert!(PackLock::load(&inst).unwrap().still_missing(&game).is_empty());
 }

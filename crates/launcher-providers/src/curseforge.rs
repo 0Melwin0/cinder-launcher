@@ -227,18 +227,18 @@ impl CurseForge {
         let mut mod_ids: Vec<u64> = out.iter().map(|f| f.mod_id).collect();
         mod_ids.sort_unstable();
         mod_ids.dedup();
-        let mut mods: HashMap<u64, (Option<u32>, String, String)> = HashMap::new();
+        let mut mods: HashMap<u64, (Option<u32>, String, String, Option<String>)> = HashMap::new();
         for chunk in mod_ids.chunks(500) {
             let req = self.request(reqwest::Method::POST, "/mods")?.json(&serde_json::json!({ "modIds": chunk }));
             let r: Data<Vec<RawMod>> = send_json(SERVICE, "/mods", req).await?;
             for m in r.data {
-                mods.insert(m.id, (m.class_id, m.name, m.links.website_url.unwrap_or_default()));
+                mods.insert(m.id, (m.class_id, m.name, m.links.website_url.unwrap_or_default(), m.logo.map(|l| l.thumbnail_url).filter(|u| !u.is_empty())));
             }
         }
         Ok(out
             .into_iter()
             .map(|f| {
-                let (class, title, site) = mods.get(&f.mod_id).cloned().unwrap_or((None, String::new(), String::new()));
+                let (class, title, site, icon_url) = mods.get(&f.mod_id).cloned().unwrap_or_default();
                 let kind = match class {
                     Some(12) => Some(ContentKind::ResourcePack),
                     Some(6552) => Some(ContentKind::ShaderPack),
@@ -246,7 +246,7 @@ impl CurseForge {
                     // Worlds, plugins and other classes don't go in a known folder.
                     Some(_) => None,
                 };
-                PackFileInfo { kind, title, version: f.into_model(&site) }
+                PackFileInfo { kind, title, icon_url, version: f.into_model(&site) }
             })
             .collect())
     }
@@ -324,6 +324,7 @@ pub struct PackFileInfo {
     /// Where it goes; `None` for project classes with no folder.
     pub kind: Option<ContentKind>,
     pub title: String,
+    pub icon_url: Option<String>,
     pub version: ProjectVersion,
 }
 

@@ -4,7 +4,7 @@
 use launcher_mods::{plan_install, Conflict, ContentManager, Target};
 use launcher_providers::{curseforge::CurseForge, modrinth::Modrinth, ContentKind, Provider, Providers, SearchQuery, VersionFilter};
 use serde_json::json;
-use wiremock::matchers::{header, method, path, query_param};
+use wiremock::matchers::{header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn mr_version(id: &str, project: &str, number: &str, kind: &str, deps: serde_json::Value, date: &str) -> serde_json::Value {
@@ -256,4 +256,58 @@ fn content_manager_toggle_remove_and_filenames() {
     assert!(cm.set_enabled(ContentKind::Mod, "..\\x.jar", true).is_err());
     cm.remove(ContentKind::Mod, "a.jar").unwrap();
     assert!(cm.list(None).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn identifies_files_on_curseforge_too() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mods = dir.path().join("minecraft/mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    std::fs::write(mods.join("cf.jar"), b"cf jar").unwrap();
+    std::fs::write(mods.join("mystery.jar"), b"nobody knows").unwrap();
+    let print = launcher_providers::murmur::fingerprint(b"cf jar");
+    let file = json!({ "id": 9, "modId": 4, "displayName": "CF 1.0", "fileName": "cf.jar", "releaseType": 1, "fileDate": "2026-01-01", "fileLength": 6,
+        "downloadUrl": null, "gameVersions": [], "hashes": [], "dependencies": [], "fileFingerprint": print });
+    Mock::given(method("POST")).and(path("/version_files")).respond_with(ResponseTemplate::new(200).set_body_json(json!({}))).mount(&server).await;
+    Mock::given(method("POST")).and(path_regex("^/fingerprints.*")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": { "exactMatches": [{ "id": 4, "file": file.clone() }] } }))).mount(&server).await;
+    Mock::given(method("POST")).and(path("/mods/files")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [file] }))).mount(&server).await;
+    Mock::given(method("POST")).and(path("/mods")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [{ "id": 4, "name": "From CF", "slug": "x", "summary": "", "downloadCount": 1.0,
+        "dateModified": "", "authors": [], "categories": [], "classId": 6, "links": {}, "logo": { "thumbnailUrl": "https://x/cf.png" } }] }))).mount(&server).await;
+    let p = modrinth(&server).await;
+    let cm = ContentManager::new(dir.path().join("minecraft"), dir.path().join("content.json"));
+    launcher_mods::identify(&p, &cm, &cm.list(None).unwrap()).await.unwrap();
+    assert!(cm.list(None).unwrap().iter().all(|i| i.source.is_none()), "no key, no CurseForge");
+    p.curseforge.set_key(Some("k".into()));
+    launcher_mods::identify(&p, &cm, &cm.list(None).unwrap()).await.unwrap();
+    let items = cm.list(None).unwrap();
+    let got: Vec<_> = items.iter().map(|i| (i.title.as_str(), i.icon_url.as_deref())).collect();
+    assert_eq!(got, [("From CF", Some("https://x/cf.png")), ("mystery", None)]);
+}
+
+#[test]
+fn listing_does_not_undo_what_is_recorded_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let mods = dir.path().join("minecraft/mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    std::fs::write(mods.join("a.jar"), b"a").unwrap();
+    let cm = || ContentManager::new(dir.path().join("minecraft"), dir.path().join("content.json"));
+    cm().list(None).unwrap();
+    // A big new file keeps the listing busy hashing.
+    std::fs::write(mods.join("big.jar"), vec![7u8; 60_000_000]).unwrap();
+    let source = launcher_mods::Source {
+        provider: launcher_providers::Provider::Modrinth,
+        project_id: "P".into(),
+        version_id: "V".into(),
+        version_number: "1".into(),
+        title: "A mod".into(),
+        icon_url: None,
+        dependencies: vec![],
+    };
+    std::thread::scope(|s| {
+        s.spawn(|| cm().list(None).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        cm().adopt(&[((launcher_providers::ContentKind::Mod, "a.jar".to_string()), source)].into()).unwrap();
+    });
+    assert!(cm().list(None).unwrap().iter().any(|i| i.title == "A mod"), "the match was lost");
 }

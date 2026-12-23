@@ -13,15 +13,19 @@ pub mod meta;
 mod plan;
 
 pub use meta::JarMeta;
-pub use plan::{apply, check_updates, plan_install, Conflict, InstallPlan, PlannedFile, Target, Update};
+pub use plan::{apply, check_updates, identify, plan_install, Conflict, InstallPlan, PlannedFile, Target, Update};
 
 use launcher_providers::{ContentKind, Dependency, Provider};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
+
+/// Raised when more is read from jars, so remembered metadata is read again.
+const META_FORMAT: u32 = 2;
 
 pub const DISABLED_SUFFIX: &str = ".disabled";
 pub const KINDS: [ContentKind; 3] = [ContentKind::Mod, ContentKind::ResourcePack, ContentKind::ShaderPack];
@@ -69,6 +73,9 @@ struct Record {
     sha1: String,
     #[serde(default)]
     meta: Option<JarMeta>,
+    /// [`META_FORMAT`] when `meta` was read.
+    #[serde(default)]
+    meta_format: u32,
     #[serde(default)]
     source: Option<Source>,
 }
@@ -95,6 +102,10 @@ pub struct InstalledItem {
     pub mod_id: Option<String>,
     pub icon_url: Option<String>,
     pub source: Option<Source>,
+    /// What the jar says about itself.
+    pub description: String,
+    pub authors: String,
+    pub homepage: Option<String>,
     pub warnings: Vec<String>,
 }
 
@@ -111,6 +122,15 @@ impl ContentManager {
 
     pub fn folder(&self, kind: ContentKind) -> PathBuf {
         self.game_dir.join(kind.folder())
+    }
+
+    /// One reader-and-writer of a `content.json` at a time. Listing hashes new
+    /// files, which takes a while; without this it would save over what was
+    /// recorded meanwhile. Managers are made on the fly, so the locks are
+    /// shared by path.
+    fn lock(&self) -> Arc<Mutex<()>> {
+        static LOCKS: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = LazyLock::new(Default::default);
+        LOCKS.lock().unwrap_or_else(|e| e.into_inner()).entry(self.meta_path.clone()).or_default().clone()
     }
 
     fn load(&self) -> ContentFile {
@@ -132,6 +152,8 @@ impl ContentManager {
     /// Everything installed. `loader` (the instance's, if any) is used to warn
     /// about mods made for another loader. Blocking: hashes new files.
     pub fn list(&self, loader: Option<&str>) -> Result<Vec<InstalledItem>, ModsError> {
+        let lock = self.lock();
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut content = self.load();
         let mut seen = std::collections::HashSet::new();
         let mut items = Vec::new();
@@ -166,7 +188,11 @@ impl ContentManager {
                     rec.sha1 = sha1;
                     rec.size = md.len();
                     rec.mtime = mtime;
+                    rec.meta_format = 0;
+                }
+                if rec.meta_format != META_FORMAT {
                     rec.meta = if kind == ContentKind::Mod { meta::read_jar_meta(&path) } else { None };
+                    rec.meta_format = META_FORMAT;
                     changed = true;
                 }
                 let title = rec
@@ -198,6 +224,9 @@ impl ContentManager {
                     mod_id: rec.meta.as_ref().map(|m| m.mod_id.clone()).filter(|s| !s.is_empty()),
                     icon_url: rec.source.as_ref().and_then(|s| s.icon_url.clone()),
                     source: rec.source.clone(),
+                    description: rec.meta.as_ref().map(|m| m.description.clone()).unwrap_or_default(),
+                    authors: rec.meta.as_ref().map(|m| m.authors.clone()).unwrap_or_default(),
+                    homepage: rec.meta.as_ref().and_then(|m| m.homepage.clone()),
                     warnings,
                 });
             }
@@ -235,6 +264,8 @@ impl ContentManager {
                 std::fs::remove_file(&p).map_err(|e| ModsError::io(&p, e))?;
             }
         }
+        let lock = self.lock();
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut c = self.load();
         if c.items.remove(&format!("{}/{filename}", kind.folder())).is_some() {
             self.save(&c)?;
@@ -244,21 +275,42 @@ impl ContentManager {
 
     /// Remember where a file came from (after downloading it).
     pub fn record(&self, kind: ContentKind, filename: &str, source: Source) -> Result<(), ModsError> {
-        check_filename(filename)?;
-        let path = self.folder(kind).join(filename);
-        let md = std::fs::metadata(&path).map_err(|e| ModsError::io(&path, e))?;
+        self.record_all(vec![(kind, filename.to_string(), source)])
+    }
+
+    /// The same for many files at once. Works for disabled files too.
+    pub fn record_all(&self, files: Vec<(ContentKind, String, Source)>) -> Result<(), ModsError> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let lock = self.lock();
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut c = self.load();
-        c.items.insert(
-            format!("{}/{filename}", kind.folder()),
-            Record {
-                size: md.len(),
-                mtime: md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()),
-                sha1: sha1_file(&path)?,
-                meta: if kind == ContentKind::Mod { meta::read_jar_meta(&path) } else { None },
-                source: Some(source),
-            },
-        );
+        for (kind, filename, source) in files {
+            let (on, off) = self.path_of(kind, &filename)?;
+            let path = if off.is_file() && !on.is_file() { off } else { on };
+            let md = std::fs::metadata(&path).map_err(|e| ModsError::io(&path, e))?;
+            c.items.insert(
+                format!("{}/{filename}", kind.folder()),
+                Record {
+                    size: md.len(),
+                    mtime: md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()),
+                    sha1: sha1_file(&path)?,
+                    meta: if kind == ContentKind::Mod { meta::read_jar_meta(&path) } else { None },
+                    meta_format: META_FORMAT,
+                    source: Some(source),
+                },
+            );
+        }
         self.save(&c)
+    }
+
+    /// The picture inside a mod or pack file, for files no site has an icon for.
+    pub fn icon(&self, kind: ContentKind, filename: &str) -> Result<Option<Vec<u8>>, ModsError> {
+        let (on, off) = self.path_of(kind, filename)?;
+        let path = if on.is_file() { on } else { off };
+        let named = self.load().items.get(&format!("{}/{filename}", kind.folder())).and_then(|r| r.meta.as_ref()?.icon.clone());
+        Ok(meta::read_icon(&path, named.as_deref()))
     }
 
     /// Attach provider info to files that were added by hand (identified by hash).
@@ -266,6 +318,8 @@ impl ContentManager {
         if found.is_empty() {
             return Ok(());
         }
+        let lock = self.lock();
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut c = self.load();
         for ((kind, filename), source) in found {
             if let Some(r) = c.items.get_mut(&format!("{}/{filename}", kind.folder())) {

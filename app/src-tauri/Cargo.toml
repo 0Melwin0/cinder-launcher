@@ -30,4 +30,5 @@ reqwest.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 base64 = "0.22"
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 rfd = "0.18"

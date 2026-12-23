@@ -70,6 +70,21 @@ pub(crate) async fn list_items(inst: &Instance) -> Res<Vec<InstalledItem>> {
         .map_err(|e| e.to_string())?
 }
 
+/// Look up where the instance's files come from (names, pictures, updates).
+pub(crate) async fn identify(state: &AppState, inst: &Instance) -> Res<()> {
+    let items = list_items(inst).await?;
+    launcher_mods::identify(providers(state).await, &manager(inst), &items).await.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// The picture inside a mod or pack file, as a data URL.
+#[tauri::command]
+pub async fn content_icon(state: S<'_>, instance_id: String, kind: ContentKind, filename: String) -> Res<Option<String>> {
+    use base64::Engine as _;
+    let cm = manager(&instance(&state, &instance_id).await?);
+    let icon = tokio::task::spawn_blocking(move || cm.icon(kind, &filename)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+    Ok(icon.and_then(|b| Some(format!("data:{};base64,{}", launcher_mods::meta::image_type(&b)?, base64::engine::general_purpose::STANDARD.encode(b)))))
+}
+
 fn changed(app: &AppHandle, id: &str) {
     let _ = app.emit("content-changed", id);
     let _ = app.emit("instances-changed", ());

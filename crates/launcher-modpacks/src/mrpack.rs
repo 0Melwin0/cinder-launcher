@@ -45,6 +45,15 @@ pub(crate) fn host_of(url: &str) -> Option<&str> {
     Some(rest.split(['/', '?', '#']).next().unwrap_or(rest).split(':').next().unwrap_or(rest))
 }
 
+/// Add the URL's host to `foreign` if the format doesn't allow it.
+pub(crate) fn note_host(url: &str, foreign: &mut Vec<String>) {
+    if let Some(h) = host_of(url) {
+        if !ALLOWED_HOSTS.contains(&h) && !foreign.iter().any(|x| x == h) {
+            foreign.push(h.to_string());
+        }
+    }
+}
+
 pub(crate) fn parse(bytes: &[u8], names: ZipOverrides) -> Result<PackInfo, PackError> {
     let index: Index = serde_json::from_slice(bytes).map_err(|e| PackError::Format(format!("modrinth.index.json: {e}")))?;
     if index.format_version != 1 {
@@ -78,17 +87,13 @@ pub(crate) fn parse(bytes: &[u8], names: ZipOverrides) -> Result<PackInfo, PackE
             return Err(PackError::Format(format!("{} has no https download", f.path)));
         }
         for u in &urls {
-            if let Some(h) = host_of(u) {
-                if !ALLOWED_HOSTS.contains(&h) && !foreign.iter().any(|x: &String| x == h) {
-                    foreign.push(h.to_string());
-                }
-            }
+            note_host(u, &mut foreign);
         }
         let sha1 = f.hashes.get("sha1").map(|h| h.to_ascii_lowercase());
         if sha1.is_none() {
             return Err(PackError::Format(format!("{} has no SHA-1 hash", f.path)));
         }
-        files.push(PackFile { path: rel_key(&rel), urls, sha1, size: f.file_size, source: None });
+        files.push(PackFile { path: rel_key(&rel), urls, sha1, sha512: None, size: f.file_size, source: None });
     }
     let override_dirs = vec!["overrides".to_string(), "client-overrides".to_string()];
     Ok(PackInfo {
@@ -101,10 +106,17 @@ pub(crate) fn parse(bytes: &[u8], names: ZipOverrides) -> Result<PackInfo, PackE
         loader,
         files,
         manual: vec![],
+        unresolved: vec![],
         skipped,
         foreign_hosts: foreign,
         override_count: names.count_under(&override_dirs),
         override_dirs,
+        memory_mb: None,
+        min_memory_mb: None,
+        jvm_args: String::new(),
+        notes: String::new(),
+        icon: None,
+        known: vec![],
     })
 }
 

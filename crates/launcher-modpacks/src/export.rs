@@ -28,6 +28,8 @@ pub struct ExportOptions {
     /// (e.g. `config`, `options.txt`).
     #[serde(default)]
     pub include: Vec<String>,
+    /// Memory to recommend (CurseForge packs only).
+    pub memory_mb: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -47,6 +49,9 @@ const MAX_BUNDLED_FILE: u64 = 512 * 1024 * 1024;
 pub async fn export(game_dir: &Path, items: &[InstalledItem], opts: &ExportOptions, providers: &Providers, dest: &Path) -> Result<ExportReport, PackError> {
     if opts.name.trim().is_empty() {
         return Err(PackError::Invalid("Give the pack a name.".into()));
+    }
+    if opts.format == PackFormat::Prism {
+        return Err(PackError::Invalid("Packs can be exported for Modrinth or CurseForge.".into()));
     }
     let enabled: Vec<&InstalledItem> = items.iter().filter(|i| i.enabled).collect();
     let left_out: Vec<String> = items.iter().filter(|i| !i.enabled).map(|i| format!("{}/{}", i.kind.folder(), i.filename)).collect();
@@ -74,7 +79,7 @@ pub async fn export(game_dir: &Path, items: &[InstalledItem], opts: &ExportOptio
                 }
             }
         }
-        PackFormat::CurseForge => {
+        PackFormat::CurseForge | PackFormat::Prism => {
             for i in &enabled {
                 let path = format!("{}/{}", i.kind.folder(), i.filename);
                 let ids = i
@@ -129,11 +134,12 @@ pub async fn export(game_dir: &Path, items: &[InstalledItem], opts: &ExportOptio
             };
             ("modrinth.index.json".into(), serde_json::to_vec_pretty(&index).expect("serializable"))
         }
-        PackFormat::CurseForge => {
+        PackFormat::CurseForge | PackFormat::Prism => {
             let m = Manifest {
                 minecraft: McSection {
                     version: opts.game_version.clone(),
                     mod_loaders: opts.loader.iter().map(|l| ModLoader { id: format!("{}-{}", l.kind, l.version), primary: true }).collect(),
+                    recommended_ram: opts.memory_mb,
                 },
                 manifest_type: "minecraftModpack".into(),
                 manifest_version: 1,

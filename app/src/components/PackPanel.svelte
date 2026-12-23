@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { listen } from "@tauri-apps/api/event";
   import { open } from "@tauri-apps/plugin-dialog";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
   import { api, errorText, type PackStatus, type ProjectVersion, type UpdatePlan, type UpdatePreview } from "../lib/api";
-  import { toast, kickTasks } from "../lib/store.svelte";
+  import { go, toast, kickTasks } from "../lib/store.svelte";
   import { loaderName } from "../lib/format";
 
   let { id, running }: { id: string; running: boolean } = $props();
@@ -25,7 +26,34 @@
   $effect(() => {
     void id;
     load();
+    const un = listen<string>("content-changed", (e) => {
+      if (e.payload === id) load();
+    });
+    return () => {
+      un.then((f) => f());
+    };
   });
+
+  let getting = $state(false);
+  let hasKey = $state(false);
+  api.curseforgeStatus().then((s) => (hasKey = s.has_key)).catch(() => {});
+  async function getMissing() {
+    getting = true;
+    kickTasks();
+    try {
+      const left = await api.packGetMissing(id);
+      toast(left ? `Done. ${left} can only be downloaded from the website.` : "All of the pack's mods are here.", "success");
+    } catch (e) {
+      toast(errorText(e), "error", 8000);
+    } finally {
+      getting = false;
+      await load();
+    }
+  }
+  async function dismiss() {
+    await api.packDismissMissing(id).catch((e) => toast(errorText(e), "error"));
+    await load();
+  }
 
   const latest = $derived(versions?.[0] ?? null);
   const upToDate = $derived(!!latest && !!pack?.source && latest.id === pack.source.version_id);
@@ -82,7 +110,7 @@
       <div class="grow">
         <b>{pack.name}</b> <span class="muted">{pack.version}</span>
         <div class="muted small">
-          Modpack from {pack.source ? (pack.source.provider === "modrinth" ? "Modrinth" : "CurseForge") : "a file"} · {pack.files} files · {pack.configs} pack configs
+          Modpack from {pack.source ? (pack.source.provider === "modrinth" ? "Modrinth" : "CurseForge") : { modrinth: "a Modrinth file", curseforge: "a CurseForge file", prism: "a Prism Launcher export" }[pack.format]} · {pack.files} mods and packs · {pack.configs} other files{pack.memory_mb ? ` · ${pack.memory_mb.toLocaleString()} MB memory recommended` : ""}
         </div>
       </div>
       {#if pack.source}
@@ -92,6 +120,25 @@
       {/if}
       <button onclick={fromFile} disabled={previewing}><Icon name="folder" size={15} /> Update from file…</button>
     </div>
+    {#if pack.missing.length}
+      <div class="missing">
+        <Icon name="alert" size={16} />
+        <div class="grow">
+          <b>{pack.missing.length} mod{pack.missing.length === 1 ? " is" : "s are"} still missing.</b>
+          {hasKey ? "Cinder can fetch what CurseForge lets apps download; add the rest in the Content tab." : "They come from CurseForge, which needs an API key. The game probably won't start without them."}
+          <details>
+            <summary class="small">Which mods</summary>
+            <ul class="small">{#each pack.missing as m}<li><button class="link" onclick={() => api.openUrl(m.page_url)}>{m.title}</button></li>{/each}</ul>
+          </details>
+        </div>
+        {#if hasKey}
+          <button class="primary" disabled={getting || running} onclick={getMissing}><Icon name={getting ? "spinner" : "download"} size={15} /> Get them</button>
+        {:else}
+          <button onclick={() => go({ name: "settings" })}>Add a key</button>
+        {/if}
+        <button class="ghost" disabled={getting} onclick={dismiss}>Dismiss</button>
+      </div>
+    {/if}
     {#if versions}
       <div class="versions">
         {#if upToDate}
@@ -162,6 +209,30 @@
 {/if}
 
 <style>
+  .pad {
+    padding: 14px 16px;
+  }
+  .missing {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, #f5a524 12%, transparent);
+  }
+  .missing ul {
+    max-height: 220px;
+    overflow-y: auto;
+    margin: 6px 0 0;
+    padding-left: 18px;
+  }
+  .link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+  }
   .pack {
     margin-top: 14px;
   }
