@@ -22,6 +22,8 @@
   let whitelist = $state(false);
   let eula = $state(false);
   let bedrock = $state(false);
+  /** Empty: the first free one. */
+  let bedrockPort = $state<number | null>(null);
   let creating = $state(false);
   const me = $derived(app.accounts.accounts.find((a) => a.id === app.accounts.default_id) ?? null);
   let opMe = $state(true);
@@ -99,8 +101,6 @@
     const modded = fromInst ? inst?.loader !== "vanilla" : loader !== "vanilla";
     if (!memoryTouched) memory = n > 80 ? 6144 : modded ? 4096 : 2048;
   });
-  const ready = $derived(!!name.trim() && port >= 1024 && memory >= 512 && (fromInst ? !!inst && !!mods : !!version && (loader === "vanilla" || !!build)));
-
   // ---- Bedrock players ----
   let geyser = $state<GeyserSupport | null>(null);
   const kind = $derived(fromInst ? inst?.loader : loader);
@@ -111,6 +111,8 @@
     if (!g || !k) return;
     api.host.geyserSupport(g, k).then((s) => g === game && k === kind && (geyser = s)).catch(() => {});
   });
+
+  const ready = $derived(!(bedrock && geyser?.available && bedrockPort !== null && (bedrockPort < 1024 || bedrockPort > 65535 || bedrockPort === port)) && !!name.trim() && port >= 1024 && memory >= 512 && (fromInst ? !!inst && !!mods : !!version && (loader === "vanilla" || !!build)));
 
   async function create() {
     if (!ready) return;
@@ -131,7 +133,7 @@
       kickTasks();
       if (bedrock && geyser?.available) {
         // The server is there either way; the switch on its page tries again.
-        await api.host.setBedrock(id, true).catch((e) => toast(`Bedrock players can't join yet: ${errorText(e)}`, "error", 9000));
+        await api.host.setBedrock(id, true, bedrockPort ?? undefined).catch((e) => toast(`Bedrock players can't join yet: ${errorText(e)}`, "error", 9000));
       }
       toast(`Created ${name.trim()}. Downloading the server…`, "success");
       onclose();
@@ -235,6 +237,10 @@
         <input type="checkbox" bind:checked={() => bedrock && geyser!.available, (v) => (bedrock = v)} disabled={!geyser.available} />
         <span>Let Bedrock players join (phones, consoles, Minecraft for Windows){#if !geyser.available}<br /><span class="small">{geyser.reason}</span>{:else if kind === "vanilla"}<br /><span class="muted small">Makes it a Fabric server. Java players still join with the normal game.</span>{/if}</span>
       </label>
+      {#if bedrock && geyser.available}
+        <label class="field bport"><span>Port for Bedrock players</span><input type="number" min="1024" max="65535" bind:value={bedrockPort} placeholder="Automatic (19132)" /></label>
+        {#if bedrockPort === port}<p class="warn"><Icon name="alert" size={14} /> Bedrock players need a different port from Java players.</p>{/if}
+      {/if}
     {/if}
     <label class="check eula">
       <input type="checkbox" bind:checked={eula} />
@@ -249,6 +255,10 @@
 </Modal>
 
 <style>
+  .bport {
+    max-width: 220px;
+    margin-left: 26px;
+  }
   .form {
     display: flex;
     flex-direction: column;

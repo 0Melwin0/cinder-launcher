@@ -470,6 +470,10 @@ pub async fn server_update(app: AppHandle, state: S<'_>, id: String, patch: Serv
         if !patch.properties.is_empty() {
             let mut p = properties(&inst)?;
             set_properties(&mut p, &patch.properties, &inst.config.game_version)?;
+            // Only when it changes: moving both at once saves this one first.
+            if patch.properties.contains_key("server-port") && geyser::port_of(&inst) == Some(p.port()) {
+                return Err(format!("Bedrock players already use port {}. Pick another one, or change theirs first.", p.port()));
+            }
             p.save(&inst.game_dir().join(PROPERTIES)).map_err(s)?;
         }
         if let Some(c) = patch.client {

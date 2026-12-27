@@ -189,6 +189,7 @@
       name: d.config.name,
       motd: p["motd"] ?? "A Minecraft Server",
       port: d.port,
+      bedrock: d.bedrock_port,
       max: Number(p["max-players"] ?? 20),
       gamemode: modes[p["gamemode"]] ?? p["gamemode"] ?? "survival",
       difficulty: levels[p["difficulty"]] ?? p["difficulty"] ?? "easy",
@@ -229,7 +230,12 @@
     // Only what changed, so other settings stay as the server wrote them.
     const all: [keyof Form, string][] = [["motd", "motd"], ["port", "server-port"], ["max", "max-players"], ["gamemode", "gamemode"], ["difficulty", "difficulty"], ["view", "view-distance"], ["pvp", "pvp"], ["flight", "allow-flight"], ["hardcore", "hardcore"], ["blocks", "enable-command-block"], ["online", "online-mode"]];
     const properties = Object.fromEntries(all.filter(([k]) => f[k] !== before[k]).map(([k, p]) => [p, String(f[k])]));
-    if (await run(() => api.host.update(id, { name: f.name, memory_mb: f.memory, jvm_args: f.args, java_path: f.java, properties }), running ? "Saved. Restart the server to use the changes." : "Saved.")) {
+    const write = async () => {
+      await api.host.update(id, { name: f.name, memory_mb: f.memory, jvm_args: f.args, java_path: f.java, properties });
+      // After the normal port, which it may not share.
+      if (f.bedrock && f.bedrock !== before.bedrock) await api.host.setBedrock(id, true, f.bedrock);
+    };
+    if (await run(write, running ? "Saved. Restart the server to use the changes." : "Saved.")) {
       saved = JSON.stringify(f);
       await load();
     }
@@ -383,6 +389,7 @@
           <label class="field"><span>Name</span><input bind:value={form.name} maxlength="60" /></label>
           <label class="field"><span>Message in the server list</span><input bind:value={form.motd} /></label>
           <label class="field"><span>Port</span><input type="number" min="1024" max="65535" bind:value={form.port} /></label>
+          {#if d.bedrock_port}<label class="field" title={running ? "Stop the server to change this" : undefined}><span>Port for Bedrock players{running ? " (stop the server to change)" : ""}</span><input type="number" min="1024" max="65535" bind:value={form.bedrock} disabled={running} /></label>{/if}
           <label class="field"><span>Max players</span><input type="number" min="1" max="1000" bind:value={form.max} /></label>
           <label class="field"><span>Game mode for new players</span><select bind:value={form.gamemode}>{#each Object.values(modes) as m}<option value={m}>{m[0].toUpperCase() + m.slice(1)}</option>{/each}</select></label>
           <label class="field"><span>Difficulty</span><select bind:value={form.difficulty}>{#each Object.values(levels) as m}<option value={m}>{m[0].toUpperCase() + m.slice(1)}</option>{/each}</select></label>
@@ -419,7 +426,7 @@
       <div class={["save-bar", { show: dirty }]}>
         <span>Unsaved changes</span>
         <button class="ghost" onclick={discard}>Discard</button>
-        <button class="primary" onclick={save} disabled={!form.name.trim() || !form.memory || !form.port}>Save</button>
+        <button class="primary" onclick={save} disabled={!form.name.trim() || !form.memory || !form.port || (!!d.bedrock_port && !form.bedrock)}>Save</button>
       </div>
     {/if}
   {/if}
