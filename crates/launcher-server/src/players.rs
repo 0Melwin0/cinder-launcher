@@ -84,9 +84,11 @@ fn dashed(uuid: &str) -> String {
     format!("{}-{}-{}-{}-{}", &u[..8], &u[8..12], &u[12..16], &u[16..20], &u[20..])
 }
 
-/// A player name safe to put into a console command.
+/// A player name safe to put into a console command. A Bedrock player's has a
+/// dot in front (Floodgate does that).
 pub fn check_name(name: &str) -> Result<(), ServerError> {
-    if (1..=16).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+    let plain = name.strip_prefix('.').unwrap_or(name);
+    if (1..=16).contains(&plain.len()) && plain.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         Ok(())
     } else {
         Err(ServerError::Invalid(format!("{name:?} isn't a player name: use letters, digits and _, up to 16.")))
@@ -116,8 +118,8 @@ mod tests {
 
     #[test]
     fn names_cannot_carry_commands() {
-        assert!(check_name("Steve_1").is_ok());
-        for bad in ["", "a b", "x\nstop", "@a", "seventeen_letters"] {
+        assert!(check_name("Steve_1").is_ok() && check_name(".Steve_1").is_ok());
+        for bad in ["", ".", "..a", "a.b", "a b", "x\nstop", "@a", "seventeen_letters"] {
             assert!(check_name(bad).is_err(), "{bad:?}");
         }
     }

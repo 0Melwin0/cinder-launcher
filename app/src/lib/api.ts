@@ -244,6 +244,19 @@ export interface ServerDetails {
   client: string | null;
   system_memory_mb: number;
   mod_count: number;
+  /** The port for Bedrock players; null: they can't join. */
+  bedrock_port: number | null;
+}
+export interface GeyserSupport {
+  available: boolean;
+  reason: string | null;
+  /** Geyser has moved on to a newer Minecraft. */
+  outdated: boolean;
+}
+export type BedrockEdition = "release" | "preview";
+export interface BedrockInstall {
+  edition: BedrockEdition;
+  version: string;
 }
 export interface ModSide {
   filename: string;
@@ -594,7 +607,15 @@ export const api = {
   listVersions: (snapshots: boolean) => invoke<VersionView[]>("list_versions", { snapshots }),
   /** `join`: a server's host and port to connect to right away. */
   launch: (id: string, launchAs?: LaunchAs, join?: [string, number]) => invoke<void>("launch_instance", { id, launchAs, join }),
+  bedrock: {
+    installed: () => invoke<BedrockInstall[]>("bedrock_installed"),
+    launch: (edition: BedrockEdition) => invoke<void>("bedrock_launch", { edition }),
+    /** Connect to a server on this computer. */
+    join: (port: number) => invoke<void>("bedrock_join", { port }),
+  },
   host: {
+    geyserSupport: (gameVersion: string, loader: string) => invoke<GeyserSupport>("geyser_support", { gameVersion, loader }),
+    setBedrock: (id: string, on: boolean, port?: number) => invoke<void>("server_bedrock_set", { id, on, port }),
     all: () => invoke<ServerRow[]>("servers_all"),
     states: () => invoke<ServerState[]>("servers_states"),
     details: (id: string) => invoke<ServerDetails>("server_details", { id }),

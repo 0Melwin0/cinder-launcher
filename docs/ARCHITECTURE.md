@@ -290,3 +290,17 @@ source will do, since the file is checked. If the first address hasn't started t
 
 Loader installs run one at a time. Installer tools write to shared folders, and creating an
 instance and pressing Play right away asks for the same install twice.
+
+### ADR-19: Bedrock Edition and Bedrock players
+
+Bedrock is a Microsoft Store app: the Store installs, updates and licenses it. Cinder asks Windows
+whether it's installed and starts it, and does nothing about versions or ownership.
+
+"Let Bedrock players join" on a server installs Geyser and Floodgate from Modrinth. Their server
+mods exist for Fabric and NeoForge, and for the newest Minecraft only, so a vanilla server becomes
+a Fabric one and other servers get told why not. Both are updated before every start, because
+Bedrock updates itself everywhere and an old Geyser turns new versions away. Chat signing is
+turned off, since Bedrock players can't chat with it; turning the switch off brings it back.
+
+Geyser can keep Java running after the server has stopped. The game locks the world until it's
+written, so when that lock has been gone for 10 seconds Cinder ends the process.

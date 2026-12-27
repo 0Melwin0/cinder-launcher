@@ -3,6 +3,7 @@
 //! folder), so everything that manages mods works on it as it is.
 
 use crate::content::{self, instance};
+use crate::geyser;
 use crate::game::{self, LogEvent, LogView};
 use crate::state::AppState;
 use launcher_instance::{Instance, InstanceSummary, ListQuery, Loader};
@@ -21,29 +22,31 @@ use tauri_plugin_opener::OpenerExt;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{mpsc, oneshot, watch};
 
-type Res<T> = Result<T, String>;
-type S<'a> = State<'a, Arc<AppState>>;
+pub(crate) type Res<T> = Result<T, String>;
+pub(crate) type S<'a> = State<'a, Arc<AppState>>;
 
 /// Settings of ours that aren't the server's.
 const EXTRA_FILE: &str = "server.json";
-const PROPERTIES: &str = "server.properties";
+pub(crate) const PROPERTIES: &str = "server.properties";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Extra {
+pub(crate) struct Extra {
     /// The instance the Join button starts.
     client: Option<String>,
     /// Process id of the running server, to recognise one that outlived Cinder.
     pid: Option<u32>,
     /// The icon was taken from the instance, or chosen; don't fill it in again.
     icon_set: bool,
+    /// Chat signing was turned off for Bedrock players.
+    pub(crate) unsigned_chat: bool,
 }
 
 impl Extra {
-    fn load(inst: &Instance) -> Self {
+    pub(crate) fn load(inst: &Instance) -> Self {
         std::fs::read(inst.dir.join(EXTRA_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
-    fn change(inst: &Instance, f: impl FnOnce(&mut Self)) -> Res<()> {
+    pub(crate) fn change(inst: &Instance, f: impl FnOnce(&mut Self)) -> Res<()> {
         let mut e = Self::load(inst);
         f(&mut e);
         std::fs::write(inst.dir.join(EXTRA_FILE), serde_json::to_vec_pretty(&e).expect("serializable")).map_err(|e| e.to_string())
@@ -63,11 +66,13 @@ pub enum Phase {
 
 pub struct RunningServer {
     phase: Phase,
-    started_at: u64,
+    pub(crate) started_at: u64,
     players: BTreeSet<String>,
     port: u16,
     input: Option<mpsc::UnboundedSender<String>>,
-    kill: Option<oneshot::Sender<()>>,
+    pub(crate) kill: Option<oneshot::Sender<()>>,
+    /// It had stopped, but its process had to be ended.
+    pub(crate) stuck: bool,
     /// Counts finished `save-all`s.
     saves: watch::Sender<u32>,
 }
@@ -101,15 +106,15 @@ fn emit(app: &AppHandle, state: &AppState, id: &str, error: Option<String>) {
     let _ = app.emit("server-state", state_of(state, id, error));
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
+pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
-fn s<E: std::fmt::Display>(e: E) -> String {
+pub(crate) fn s<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
-async fn server(state: &Arc<AppState>, id: &str) -> Res<Instance> {
+pub(crate) async fn server(state: &Arc<AppState>, id: &str) -> Res<Instance> {
     let (st, id) = (state.clone(), id.to_string());
     blocking(move || st.servers.get(&id).map_err(s)).await
 }
@@ -118,7 +123,7 @@ fn is_running(state: &AppState, id: &str) -> bool {
     state.servers_running.lock().unwrap().contains_key(id)
 }
 
-fn not_running(state: &AppState, id: &str, what: &str) -> Res<()> {
+pub(crate) fn not_running(state: &AppState, id: &str, what: &str) -> Res<()> {
     if is_running(state, id) {
         Err(format!("Stop the server before you {what}."))
     } else {
@@ -126,7 +131,7 @@ fn not_running(state: &AppState, id: &str, what: &str) -> Res<()> {
     }
 }
 
-fn properties(inst: &Instance) -> Res<Properties> {
+pub(crate) fn properties(inst: &Instance) -> Res<Properties> {
     Properties::load(&inst.game_dir().join(PROPERTIES)).map_err(s)
 }
 
@@ -181,6 +186,8 @@ pub struct ServerDetails {
     client: Option<String>,
     system_memory_mb: u32,
     mod_count: u32,
+    /// The port for Bedrock players, if they can join.
+    bedrock_port: Option<u16>,
 }
 
 #[tauri::command]
@@ -201,6 +208,7 @@ pub async fn server_details(state: S<'_>, id: String) -> Res<ServerDetails> {
             client: Extra::load(&inst).client.filter(|c| st.instances.get(c).is_ok()),
             system_memory_mb: total_memory_mb(),
             mod_count: inst.mod_count(),
+            bedrock_port: geyser::port_of(&inst),
             dir: game.display().to_string(),
             config: inst.config,
         })
@@ -490,7 +498,7 @@ pub async fn server_update(app: AppHandle, state: S<'_>, id: String, patch: Serv
     Ok(())
 }
 
-fn check_port(port: u16) -> Res<()> {
+pub(crate) fn check_port(port: u16) -> Res<()> {
     if port < 1024 {
         Err("Pick a port from 1024 to 65535. Minecraft's own is 25565.".into())
     } else {
@@ -565,7 +573,7 @@ pub async fn server_make_client(app: AppHandle, state: S<'_>, id: String) -> Res
     let new = blocking(move || {
         let c = &inst.config;
         let new = st.instances.create(&format!("{} (play)", c.name), &c.game_version, c.loader.clone()).map_err(s)?;
-        if let Err(e) = copy_mods(&inst, &new, |n| n.ends_with(".jar")).and_then(|_| launcher_server::copy_configs(&inst.game_dir(), &new.game_dir()).map_err(s)) {
+        if let Err(e) = copy_mods(&inst, &new, |n| n.ends_with(".jar") && !launcher_server::geyser::is_part(n)).and_then(|_| launcher_server::copy_configs(&inst.game_dir(), &new.game_dir()).map_err(s)) {
             let _ = st.instances.delete(&new.config.id);
             return Err(e);
         }
@@ -635,6 +643,7 @@ pub async fn server_start(app: AppHandle, state: S<'_>, id: String) -> Res<()> {
             port,
             input: None,
             kill: None,
+            stuck: false,
             saves: watch::channel(0).0,
         };
         all.insert(id.clone(), r);
@@ -651,6 +660,10 @@ pub async fn server_start(app: AppHandle, state: S<'_>, id: String) -> Res<()> {
 async fn start(app: &AppHandle, state: &Arc<AppState>, inst: &Instance, port: u16) -> Res<()> {
     let id = inst.config.id.clone();
     port_free(inst, port)?;
+    if let Some(p) = geyser::port_of(inst) {
+        geyser::port_free(p)?;
+        geyser::refresh(app, state, inst).await;
+    }
     let (java, server_args) = prepare(app, state, inst, false).await?;
     let j = &inst.config.java;
     let mut args = Vec::new();
@@ -681,13 +694,13 @@ async fn start(app: &AppHandle, state: &Arc<AppState>, inst: &Instance, port: u1
             }
         }
     });
-    let pump = tauri::async_runtime::spawn(pump(app.clone(), state.clone(), id.clone(), rx));
+    let pump = tauri::async_runtime::spawn(pump(app.clone(), state.clone(), inst.clone(), rx));
     let (app, state, inst) = (app.clone(), state.clone(), inst.clone());
     tauri::async_runtime::spawn(async move {
         let status = process.wait_or_stop(killed).await;
         let was_ready = pump.await.unwrap_or(false);
         let last = state.servers_running.lock().unwrap().remove(&id);
-        let stopping = last.as_ref().is_some_and(|r| r.phase == Phase::Stopping);
+        let stopping = last.as_ref().is_some_and(|r| r.phase == Phase::Stopping || r.stuck);
         let _ = Extra::change(&inst, |e| e.pid = None);
         if let Some(r) = &last {
             let (st, id, at) = (state.clone(), id.clone(), r.started_at);
@@ -712,7 +725,8 @@ fn code(st: &std::process::ExitStatus) -> String {
 
 /// Forward the console in batches and follow what happens. Returns whether
 /// the server got ready.
-async fn pump(app: AppHandle, state: Arc<AppState>, id: String, mut rx: mpsc::UnboundedReceiver<LogLine>) -> bool {
+async fn pump(app: AppHandle, state: Arc<AppState>, inst: Instance, mut rx: mpsc::UnboundedReceiver<LogLine>) -> bool {
+    let id = inst.config.id.clone();
     let mut ready = false;
     let mut batch: Vec<LogLine> = Vec::new();
     let mut tick = tokio::time::interval(Duration::from_millis(100));
@@ -722,6 +736,9 @@ async fn pump(app: AppHandle, state: Arc<AppState>, id: String, mut rx: mpsc::Un
                 Some(l) => {
                     if let Some(ev) = launcher_server::console::read(&l.text) {
                         ready |= ev == Event::Ready;
+                        if ev == Event::Stopping && geyser::port_of(&inst).is_some() {
+                            geyser::end_if_stuck(state.clone(), inst.clone());
+                        }
                         follow(&app, &state, &id, ev);
                     }
                     batch.push(l);
@@ -748,7 +765,7 @@ fn follow(app: &AppHandle, state: &AppState, id: &str, ev: Event) {
         let Some(r) = all.get_mut(id) else { return };
         match ev {
             Event::Ready if r.phase == Phase::Starting => r.phase = Phase::Running,
-            Event::Ready => {}
+            Event::Ready | Event::Stopping => {}
             Event::Saved => r.saves.send_modify(|n| *n += 1),
             Event::Joined(n) => {
                 r.players.insert(n);
@@ -884,6 +901,10 @@ pub async fn server_player(state: S<'_>, id: String, action: PlayerAction, name:
     players::check_name(&name).map_err(s)?;
     let inst = server(&state, &id).await?;
     if is_running(&state, &id) {
+        if let (Some(bedrock), Allow | Disallow) = (name.strip_prefix('.'), action) {
+            // Bedrock accounts have ids of their own, which Floodgate knows.
+            return send(&state, &id, &format!("fwhitelist {} {bedrock}", if action == Allow { "add" } else { "remove" }));
+        }
         let verb = match action {
             Allow => "whitelist add",
             Disallow => "whitelist remove",
@@ -907,6 +928,9 @@ pub async fn server_player(state: S<'_>, id: String, action: PlayerAction, name:
     let dir = inst.game_dir();
     if !add {
         return players::remove(&dir, list, &name).map_err(s);
+    }
+    if name.starts_with('.') {
+        return Err("Start the server first. Bedrock players can only be added while it runs.".into());
     }
     let online = properties(&inst)?.get("online-mode") != Some("false");
     let (name, uuid) = if online {

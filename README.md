@@ -37,6 +37,9 @@ browser in the background:
 - **Your own servers.** Run Minecraft servers on your computer: vanilla or modded, from
   scratch or from one of your instances, with client-only mods left out. Live console,
   player lists, world backups while people play, and a button to join.
+- **Bedrock too.** Starts Minecraft for Windows if you have it. One switch lets Bedrock
+  players (phones, consoles, Windows) join your server, through [Geyser](https://geysermc.org).
+  It needs the newest Minecraft on a vanilla, Fabric or NeoForge server.
 - **What's inside.** Each instance has tabs for its worlds (with one-click zip backups
   and restore), screenshots and server list (with live status). A Skins tab shows
   skins and capes on a 3D character before you wear them, and keeps your old skins.

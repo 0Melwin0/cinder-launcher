@@ -1,11 +1,13 @@
 // No console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bedrock;
 mod commands;
 mod content;
 mod contents;
 mod data_folder;
 mod game;
+mod geyser;
 mod packs;
 mod servers;
 mod settings;
@@ -132,6 +134,11 @@ fn main() {
             contents::servers_list,
             contents::servers_save,
             contents::server_ping,
+            bedrock::bedrock_installed,
+            bedrock::bedrock_launch,
+            bedrock::bedrock_join,
+            geyser::geyser_support,
+            geyser::server_bedrock_set,
             servers::servers_all,
             servers::servers_states,
             servers::server_details,

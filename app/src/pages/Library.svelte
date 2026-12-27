@@ -2,6 +2,7 @@
   import InstanceIcon from "../components/InstanceIcon.svelte";
   import PlayButton from "../components/PlayButton.svelte";
   import Icon from "../components/Icon.svelte";
+  import BedrockCard from "../components/BedrockCard.svelte";
   import PackInstallDialog from "../components/PackInstallDialog.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { api, type InstanceSummary, type PackPreview, type SortBy } from "../lib/api";
@@ -119,6 +120,7 @@
       {/each}
     </div>
   {/if}
+  {#if !search && !favoritesOnly && !category}<div class="bedrock"><BedrockCard hint /></div>{/if}
 </div>
 
 {#if importing}
@@ -126,6 +128,9 @@
 {/if}
 
 <style>
+  .bedrock {
+    margin-top: 18px;
+  }
   .toolbar {
     display: flex;
     align-items: center;

@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
-  import { api, errorText, type LoaderKind, type LoaderVersion, type ModSide, type World } from "../lib/api";
+  import { api, errorText, type GeyserSupport, type LoaderKind, type LoaderVersion, type ModSide, type World } from "../lib/api";
   import { app, go, kickTasks, toast } from "../lib/store.svelte";
   import { bytes, loaderName } from "../lib/format";
 
@@ -21,6 +21,7 @@
   let seed = $state("");
   let whitelist = $state(false);
   let eula = $state(false);
+  let bedrock = $state(false);
   let creating = $state(false);
   const me = $derived(app.accounts.accounts.find((a) => a.id === app.accounts.default_id) ?? null);
   let opMe = $state(true);
@@ -100,6 +101,17 @@
   });
   const ready = $derived(!!name.trim() && port >= 1024 && memory >= 512 && (fromInst ? !!inst && !!mods : !!version && (loader === "vanilla" || !!build)));
 
+  // ---- Bedrock players ----
+  let geyser = $state<GeyserSupport | null>(null);
+  const kind = $derived(fromInst ? inst?.loader : loader);
+  const game = $derived(fromInst ? inst?.game_version : version);
+  $effect(() => {
+    const [g, k] = [game, kind];
+    geyser = null;
+    if (!g || !k) return;
+    api.host.geyserSupport(g, k).then((s) => g === game && k === kind && (geyser = s)).catch(() => {});
+  });
+
   async function create() {
     if (!ready) return;
     creating = true;
@@ -117,6 +129,10 @@
         from: fromInst ? { instance_id: source, mods: [...chosen], configs, world: world || null } : null,
       });
       kickTasks();
+      if (bedrock && geyser?.available) {
+        // The server is there either way; the switch on its page tries again.
+        await api.host.setBedrock(id, true).catch((e) => toast(`Bedrock players can't join yet: ${errorText(e)}`, "error", 9000));
+      }
       toast(`Created ${name.trim()}. Downloading the server…`, "success");
       onclose();
       go({ name: "server", id });
@@ -214,6 +230,12 @@
 
     <label class="check"><input type="checkbox" bind:checked={whitelist} /> Only players I allow can join (whitelist){me ? `. ${me.name} is always on it` : ""}</label>
     {#if me}<label class="check"><input type="checkbox" bind:checked={opMe} /> Make {me.name} an operator (can use commands)</label>{/if}
+    {#if geyser}
+      <label class={["check", { muted: !geyser.available }]} title={geyser.reason}>
+        <input type="checkbox" bind:checked={() => bedrock && geyser!.available, (v) => (bedrock = v)} disabled={!geyser.available} />
+        <span>Let Bedrock players join (phones, consoles, Minecraft for Windows){#if !geyser.available}<br /><span class="small">{geyser.reason}</span>{:else if kind === "vanilla"}<br /><span class="muted small">Makes it a Fabric server. Java players still join with the normal game.</span>{/if}</span>
+      </label>
+    {/if}
     <label class="check eula">
       <input type="checkbox" bind:checked={eula} />
       <span>I accept the <button class="link" onclick={(e) => { e.preventDefault(); api.openUrl("https://aka.ms/MinecraftEULA"); }}>Minecraft EULA</button>. Mojang requires this before a server can start.</span>

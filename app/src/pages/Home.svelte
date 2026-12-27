@@ -3,6 +3,7 @@
   import PlayButton from "../components/PlayButton.svelte";
   import ProgressBar from "../components/ProgressBar.svelte";
   import Icon from "../components/Icon.svelte";
+  import BedrockCard from "../components/BedrockCard.svelte";
   import { app, go } from "../lib/store.svelte";
   import { duration, loaderName, relativeTime, speed } from "../lib/format";
 
@@ -21,6 +22,7 @@
       <p class="muted">Create your first instance to download and play Minecraft.</p>
       <button class="primary" onclick={() => (app.newInstanceOpen = true)}><Icon name="plus" size={16} /> New instance</button>
     </section>
+    <BedrockCard />
   {:else}
     <section class="hero" onclick={() => go({ name: "instance", id: hero.id })} role="presentation">
       <div class="glow"></div>
@@ -34,6 +36,8 @@
       </div>
       <PlayButton id={hero.id} name={hero.name} />
     </section>
+
+    <BedrockCard />
 
     {#if active.length}
       <section>

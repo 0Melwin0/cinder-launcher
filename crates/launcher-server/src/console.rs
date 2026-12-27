@@ -8,6 +8,8 @@ pub enum Event {
     Saved,
     Joined(String),
     Left(String),
+    /// It begins to save and shut down.
+    Stopping,
 }
 
 /// Read one console line. Chat can't fake events: it starts with `<name>`,
@@ -22,6 +24,9 @@ pub fn read(line: &str) -> Option<Event> {
     }
     if text.starts_with("Saved the game") || text.starts_with("Saved the world") {
         return Some(Event::Saved);
+    }
+    if text == "Stopping server" {
+        return Some(Event::Stopping);
     }
     let name = |suffix: &str| {
         text.strip_suffix(suffix).filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')).map(str::to_string)
@@ -46,6 +51,8 @@ mod tests {
             read("[22Dec2026 13:05:36.123] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Alex_1 joined the game"),
             Some(Event::Joined("Alex_1".into()))
         );
+        assert_eq!(l("Stopping server"), Some(Event::Stopping));
+        assert_eq!(l(".Alex joined the game"), Some(Event::Joined(".Alex".into())));
         for chat in ["<Steve> Alex joined the game", "[Steve] Alex joined the game", "* Steve Alex left the game", "[Not Secure] <a> Saved the game"] {
             assert_eq!(l(chat), None, "{chat}");
         }

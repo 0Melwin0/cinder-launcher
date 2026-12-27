@@ -52,11 +52,11 @@ pub(crate) async fn instance(state: &Arc<AppState>, id: &str) -> Res<Instance> {
         .map_err(|e| e.to_string())?
 }
 
-fn manager(inst: &Instance) -> ContentManager {
+pub(crate) fn manager(inst: &Instance) -> ContentManager {
     ContentManager::new(inst.game_dir(), inst.dir.join("content.json"))
 }
 
-fn target(inst: &Instance) -> Target {
+pub(crate) fn target(inst: &Instance) -> Target {
     let kind = inst.config.loader.kind();
     Target {
         game_version: inst.config.game_version.clone(),
@@ -218,7 +218,7 @@ pub async fn content_install(app: AppHandle, state: S<'_>, instance_id: String, 
     run_plan(&app, &state, &inst, plan, format!("{title} → {}", inst.config.name)).await
 }
 
-async fn run_plan(app: &AppHandle, state: &AppState, inst: &Instance, plan: InstallPlan, title: String) -> Res<Vec<String>> {
+pub(crate) async fn run_plan(app: &AppHandle, state: &AppState, inst: &Instance, plan: InstallPlan, title: String) -> Res<Vec<String>> {
     if plan.files.is_empty() {
         return Ok(vec![]);
     }

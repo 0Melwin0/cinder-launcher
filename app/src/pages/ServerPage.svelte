@@ -2,6 +2,7 @@
   import { listen } from "@tauri-apps/api/event";
   import ContentTab from "../components/ContentTab.svelte";
   import Icon from "../components/Icon.svelte";
+  import BedrockFriends from "../components/BedrockFriends.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import InstanceIcon, { refreshIcons } from "../components/InstanceIcon.svelte";
   import Modal from "../components/Modal.svelte";
@@ -317,7 +318,7 @@
       <section class="card">
         <h3>Add a player</h3>
         <div class="row">
-          <input class="grow" bind:value={addName} placeholder="Minecraft name" maxlength="16" spellcheck="false" />
+          <input class="grow" bind:value={addName} placeholder={d.bedrock_port ? "Minecraft name, or .name for Bedrock" : "Minecraft name"} maxlength="17" spellcheck="false" />
           <button disabled={!addName.trim() || phase === "starting"} onclick={() => add("allow")}>Whitelist</button>
           <button disabled={!addName.trim() || phase === "starting"} onclick={() => add("op")}>Operator</button>
           <button class="danger-ghost" disabled={!addName.trim() || phase === "starting"} onclick={() => add("ban")}>Ban</button>
@@ -368,6 +369,7 @@
         </ol>
         <p class="muted">Anyone with that address can find the server and learn roughly where you live, so share it only with people you trust, and turn on the whitelist under Players. Some internet providers don't allow this at all.</p>
       </section>
+      <BedrockFriends {id} {d} {copy} />
     {:else if form}
       <section class="card form">
         <h3>Server</h3>
