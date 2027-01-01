@@ -3,7 +3,7 @@
   import { save } from "@tauri-apps/plugin-dialog";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
-  import { api, errorText, type ExportReport, type PackFormat } from "../lib/api";
+  import { api, CURSEFORGE_READY, errorText, type ExportReport, type PackFormat } from "../lib/api";
   import { bytes } from "../lib/format";
 
   let { id, name: instName, onclose }: { id: string; name: string; onclose: () => void } = $props();
@@ -65,7 +65,7 @@
     <div class="col">
       <div class="seg">
         <button class={[{ on: format === "modrinth" }]} onclick={() => (format = "modrinth")}>Modrinth (.mrpack)</button>
-        <button class={[{ on: format === "curseforge" }]} onclick={() => (format = "curseforge")}>CurseForge (.zip)</button>
+        <button class={[{ on: format === "curseforge" }]} disabled={!CURSEFORGE_READY} onclick={() => (format = "curseforge")}>CurseForge (.zip){#if !CURSEFORGE_READY}<span class="soon">Coming soon</span>{/if}</button>
       </div>
       <div class="cols">
         <label class="field"><span>Name</span><input bind:value={name} /></label>

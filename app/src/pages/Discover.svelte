@@ -6,7 +6,7 @@
   import Modal from "../components/Modal.svelte";
   import PackInstallDialog from "../components/PackInstallDialog.svelte";
   import {
-    CURSEFORGE_APPLY_URL, api,
+    CURSEFORGE_APPLY_URL, CURSEFORGE_READY, api,
     errorText,
     type ContentKind,
     type ContentSort,
@@ -295,8 +295,8 @@
 
   <div class="toolbar">
     <div class="seg">
-      {#each [["modrinth", "Modrinth"], ["curseforge", "CurseForge"]] as [p, label]}
-        <button class={[{ on: provider === p }]} onclick={() => (provider = p as Provider)}>{label}</button>
+      {#each [["modrinth", "Modrinth", false], ["curseforge", "CurseForge", !CURSEFORGE_READY]] as [p, label, soon]}
+        <button class={[{ on: provider === p }]} disabled={!!soon} onclick={() => (provider = p as Provider)}>{label}{#if soon}<span class="soon">Coming soon</span>{/if}</button>
       {/each}
     </div>
     <div class="seg">

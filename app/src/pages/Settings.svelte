@@ -3,7 +3,7 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import DataFolder from "../components/DataFolder.svelte";
   import Icon from "../components/Icon.svelte";
-  import { api, CURSEFORGE_APPLY_URL, errorText, type JavaRelease, type JavaView, type Settings } from "../lib/api";
+  import { api, CURSEFORGE_APPLY_URL, CURSEFORGE_READY, errorText, type JavaRelease, type JavaView, type Settings } from "../lib/api";
   import { app, kickTasks, toast } from "../lib/store.svelte";
   import { accents, tones } from "../lib/theme";
 
@@ -446,8 +446,10 @@
       </section>
     {:else if tab === "services"}
       <section class="card pad">
-        <h3>CurseForge</h3>
-        {#if cf?.from_env}
+        <h3 class={{ off: !CURSEFORGE_READY }}>CurseForge{#if !CURSEFORGE_READY}<span class="soon">Coming soon</span>{/if}</h3>
+        {#if !CURSEFORGE_READY}
+          <p class="muted small off">Mods and modpacks from CurseForge, once they approve Cinder. Modrinth works now and needs no setup.</p>
+        {:else if cf?.from_env}
           <p class="muted small">Using the key from the LAUNCHER_CURSEFORGE_API_KEY environment variable.</p>
         {:else}
           <p class="muted small">

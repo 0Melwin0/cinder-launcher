@@ -586,6 +586,10 @@ export interface Wardrobe {
   capes: { id: string; state: string; url: string; alias: string | null }[];
 }
 
+/** CurseForge hasn't approved Cinder for its API yet. Until it does, everything that needs it is
+ *  shown grayed out as "Coming soon". Set to true to bring it all back. */
+export const CURSEFORGE_READY: boolean = false;
+
 /** CurseForge's own application form for third-party apps (linked from docs.curseforge.com). */
 export const CURSEFORGE_APPLY_URL = "https://forms.monday.com/forms/dce5ccb7afda9a1c21dab1a1aa1d84eb?r=use1";
 

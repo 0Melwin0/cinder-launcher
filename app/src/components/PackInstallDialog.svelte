@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
-  import { api, errorText, type PackInfo, type PackPreview } from "../lib/api";
+  import { api, CURSEFORGE_READY, errorText, type PackInfo, type PackPreview } from "../lib/api";
   import { app, go, toast, kickTasks } from "../lib/store.svelte";
   import { bytes, loaderName } from "../lib/format";
 
@@ -93,9 +93,11 @@
           <Icon name="alert" size={16} />
           <div>
             <span>
-              <b>{i.unresolved.length} mod{i.unresolved.length === 1 ? "" : "s"} can't be downloaded yet.</b> CurseForge packs only list their mods by number, and
-              looking those up needs a CurseForge API key. You can import the rest now and get {i.unresolved.length === 1 ? "it" : "them"} with one click once your key works. Until
-              then the game probably won't start.
+              <b>{i.unresolved.length} mod{i.unresolved.length === 1 ? "" : "s"} can't be downloaded yet.</b> {#if CURSEFORGE_READY}CurseForge packs only list their mods by number, and
+                looking those up needs a CurseForge API key. You can import the rest now and get {i.unresolved.length === 1 ? "it" : "them"} with one click once your key works. Until
+                then the game probably won't start.{:else}CurseForge support is coming soon. You can import the rest now, then download
+                {i.unresolved.length === 1 ? "it" : "them"} from the CurseForge website and add {i.unresolved.length === 1 ? "it" : "them"} in the instance's Content tab. Until then the game
+                probably won't start.{/if}
             </span>
             <details>
               <summary class="small">Which mods</summary>

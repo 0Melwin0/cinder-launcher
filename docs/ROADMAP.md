@@ -57,6 +57,7 @@ marked done unless it works end to end.
 
 ## M5 — Content ✅
 - [x] Modrinth client (search, project, versions, lookup by hash, batch update check)
+- [ ] Turn CurseForge on: it's shown as "Coming soon" until they approve an API key (`CURSEFORGE_READY` in `app/src/lib/api.ts`)
 - [x] CurseForge client (the user's own API key, kept in the system keyring; files without a download URL become a manual-download step, never worked around)
 - [x] Discover page (mods, resource packs, shaders; filtered to the target instance), project details, version picker
 - [x] Install with required dependencies (recursive), already-installed detection, replaces older versions

@@ -3,7 +3,7 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
-  import { api, errorText, type PackStatus, type ProjectVersion, type UpdatePlan, type UpdatePreview } from "../lib/api";
+  import { api, CURSEFORGE_READY, errorText, type PackStatus, type ProjectVersion, type UpdatePlan, type UpdatePreview } from "../lib/api";
   import { go, toast, kickTasks } from "../lib/store.svelte";
   import { loaderName } from "../lib/format";
 
@@ -36,7 +36,7 @@
 
   let getting = $state(false);
   let hasKey = $state(false);
-  api.curseforgeStatus().then((s) => (hasKey = s.has_key)).catch(() => {});
+  api.curseforgeStatus().then((s) => (hasKey = CURSEFORGE_READY && s.has_key)).catch(() => {});
   async function getMissing() {
     getting = true;
     kickTasks();
@@ -125,7 +125,9 @@
         <Icon name="alert" size={16} />
         <div class="grow">
           <b>{pack.missing.length} mod{pack.missing.length === 1 ? " is" : "s are"} still missing.</b>
-          {hasKey ? "Cinder can fetch what CurseForge lets apps download; add the rest in the Content tab." : "They come from CurseForge, which needs an API key. The game probably won't start without them."}
+          {hasKey ? "Cinder can fetch what CurseForge lets apps download; add the rest in the Content tab." : CURSEFORGE_READY
+              ? "They come from CurseForge, which needs an API key. The game probably won't start without them."
+              : "They come from CurseForge, which Cinder can't download from yet. Open each one's page below, download it there and add it in the Content tab. The game probably won't start without them."}
           <details>
             <summary class="small">Which mods</summary>
             <ul class="small">{#each pack.missing as m}<li><button class="link" onclick={() => api.openUrl(m.page_url)}>{m.title}</button></li>{/each}</ul>
@@ -133,7 +135,7 @@
         </div>
         {#if hasKey}
           <button class="primary" disabled={getting || running} onclick={getMissing}><Icon name={getting ? "spinner" : "download"} size={15} /> Get them</button>
-        {:else}
+        {:else if CURSEFORGE_READY}
           <button onclick={() => go({ name: "settings" })}>Add a key</button>
         {/if}
         <button class="ghost" disabled={getting} onclick={dismiss}>Dismiss</button>

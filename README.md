@@ -15,6 +15,12 @@
   <img src="docs/art/screenshot-home.png" alt="Home: the last played instance, ready to play" width="49%" />
 </p>
 
+## Download
+
+Get the Windows installer from the [latest release](https://github.com/0Melwin0/cinder-launcher/releases/latest).
+It isn't code-signed yet, so Windows may say "Windows protected your PC": choose
+**More info → Run anyway**. You need a Microsoft account that owns Minecraft: Java Edition.
+
 ## What it is
 
 Cinder Launcher is a desktop launcher for Minecraft: Java Edition, written in Rust with a
@@ -26,12 +32,13 @@ browser in the background:
   500 instances list in 0.16 ms.
 - **Mod loaders.** Fabric, Quilt, Forge and NeoForge install in one click. Old Forge
   installers like the one for 1.8.9 work too.
-- **Mods, resource packs and shaders.** Search Modrinth and CurseForge from the Discover
+- **Mods, resource packs and shaders.** Search Modrinth from the Discover
   page, filtered to the instance you picked or by version, loader and category, sorted by
-  downloads, followers or rating. Install with every required dependency.
+  downloads or followers. CurseForge is coming soon. Install with every required dependency.
   Update everything with one button, including jars you added by hand.
-- **Modpacks.** Install Modrinth and CurseForge packs from Discover or a file, or import a
-  Prism Launcher export, with the memory the pack recommends. Updates
+- **Modpacks.** Install Modrinth packs from Discover or a file, or import a Prism Launcher
+  export, with the memory the pack recommends. CurseForge packs import too, but for now
+  you add their mods by hand. Updates
   show what will change first and keep the configs you edited and the mods you added.
   Export any instance as a pack.
 - **Your own servers.** Run Minecraft servers on your computer: vanilla or modded, from
@@ -53,7 +60,7 @@ browser in the background:
   override any of them.
 - **Speed.** A 589 MB game installs at line rate (22.6 s on a 26 MiB/s connection).
   Checking every file takes 0.34 s. Repairing touches only the broken files.
-- **Small and honest.** About 42 MB of memory and a 17 MB program. Mod files stay plain
+- **Small and honest.** About 42 MB of memory and a 27 MB program (7 MB to download). Mod files stay plain
   files in plain folders, and nothing is hidden in a database.
 - **Microsoft accounts.** Sign-in is built in, with tokens kept in the system keyring and
   never written to a file. Cinder's app ID is built in and approved by Mojang, so
@@ -103,7 +110,7 @@ cargo run --release -p launcher-cli -- --data .launcher-data loaders neoforge 26
 cargo run --release -p launcher-cli -- --data .launcher-data launch 26.4.1 --loader fabric --offline Dev
 ```
 
-M5 adds content: Discover searches Modrinth (and CurseForge, with your own API key) for
+M5 adds content: Discover searches Modrinth (CurseForge is built, but off until they approve Cinder) for
 mods, resource packs and shaders that fit the chosen instance, and installs them with
 their required dependencies. Each instance has a Content tab to enable, disable, remove
 and update what's installed:
