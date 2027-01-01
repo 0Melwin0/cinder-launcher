@@ -35,7 +35,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 
 #[derive(Serialize)]
 pub struct AppInfo {
-    version: &'static str,
+    version: String,
     data_dir: String,
     ready_ms: Option<u64>,
     dev_offline: bool,
@@ -52,17 +52,17 @@ pub fn app_ready(app: AppHandle, state: S<'_>) -> AppInfo {
         let _ = w.set_focus();
     }
     tracing::info!(ready_ms = ready, "UI ready");
-    app_info_inner(&state)
+    app_info_inner(&app, &state)
 }
 
 #[tauri::command]
-pub fn app_info(state: S<'_>) -> AppInfo {
-    app_info_inner(&state)
+pub fn app_info(app: AppHandle, state: S<'_>) -> AppInfo {
+    app_info_inner(&app, &state)
 }
 
-fn app_info_inner(state: &AppState) -> AppInfo {
+fn app_info_inner(app: &AppHandle, state: &AppState) -> AppInfo {
     AppInfo {
-        version: env!("CARGO_PKG_VERSION"),
+        version: app.package_info().version.to_string(),
         data_dir: state.layout.root().display().to_string(),
         ready_ms: *state.ready_ms.lock().unwrap(),
         dev_offline: game::dev_offline(),

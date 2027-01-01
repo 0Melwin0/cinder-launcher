@@ -14,6 +14,7 @@ mod settings;
 mod skins;
 mod state;
 mod tasks;
+mod updates;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -30,6 +31,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .setup(move |app| {
             let state = match state::AppState::new(started) {
                 Ok(s) => s,
@@ -55,6 +58,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::app_ready,
             commands::app_info,
+            updates::update_supported,
+            updates::update_check,
+            updates::update_install,
             commands::list_instances,
             commands::categories,
             commands::sync_instances,

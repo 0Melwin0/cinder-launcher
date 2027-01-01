@@ -101,6 +101,7 @@ and post-exit commands were not run in a full game launch.
 - [x] Worlds: list with name, mode, version, size and icon; zip backups; restore (the current world is backed up first); delete to the trash; open folders
 - [x] Data folder can be moved to another place from Settings → About, with the old copy kept until deleted
 - [x] Download, update and remove any Java version (Eclipse Temurin) from Settings → Java; pick one per instance from a list
+- [x] Updates itself from GitHub releases: signed, asks first, waits for games, servers and downloads
 - [x] First-run tour of the sidebar: shown once, can be skipped, replay from Settings → About
 - [x] Screenshots: gallery with a viewer; open, show in folder, delete to the trash
 - [x] Servers: edit the multiplayer list (unknown fields in `servers.dat` are kept), live status ping

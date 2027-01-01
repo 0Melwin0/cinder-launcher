@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
+  import Updates from "../components/Updates.svelte";
   import DataFolder from "../components/DataFolder.svelte";
   import Icon from "../components/Icon.svelte";
   import { api, CURSEFORGE_APPLY_URL, CURSEFORGE_READY, errorText, type JavaRelease, type JavaView, type Settings } from "../lib/api";
@@ -474,6 +475,7 @@
           <div class="row-start"><button class="sm" onclick={() => (app.tourOpen = true)}><Icon name="compass" size={13} /> Show the tour again</button></div>
         </div>
       </section>
+      <Updates bind:auto={form.check_updates} />
       <DataFolder />
       <section class="card pad">
         <h3>Links</h3>

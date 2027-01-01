@@ -304,3 +304,20 @@ turned off, since Bedrock players can't chat with it; turning the switch off bri
 
 Geyser can keep Java running after the server has stopped. The game locks the world until it's
 written, so when that lock has been gone for 10 seconds Cinder ends the process.
+
+### ADR-20: Cinder updates itself from its GitHub releases
+
+No update server: the newest release carries `latest.json`, which names the version, its notes and
+its installer. An installed Cinder reads it at start and every 6 hours (Settings → About turns that
+off), shows a notice, and installs only when asked. The request says nothing about the player.
+
+GitHub only delivers; it isn't trusted. Installers are signed with a key that is not in the
+repository, and the public half is in `tauri.conf.json`. The signature also covers the version
+number, so an old installer can't be passed off as a new one. Losing the key means installed copies
+can't be updated any more, so it needs a backup. Forks need their own key and endpoint.
+
+An update waits while a game, a server or a download runs. Copies built from source don't update
+themselves: the installer would put a second Cinder next to them.
+
+`scripts/release.mjs` builds the signed installer and `latest.json`, and prints the publish command.
+Both files go up with the release in one step, so nobody can find a release without its installer.

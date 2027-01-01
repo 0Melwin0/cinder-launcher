@@ -20,6 +20,7 @@
 Get the Windows installer from the [latest release](https://github.com/0Melwin0/cinder-launcher/releases/latest).
 It isn't code-signed yet, so Windows may say "Windows protected your PC": choose
 **More info → Run anyway**. You need a Microsoft account that owns Minecraft: Java Edition.
+From 0.1.1 on, Cinder tells you when a new version is out and installs it when you say so.
 
 ## What it is
 
@@ -82,6 +83,8 @@ npm install
 npx tauri dev                      # run the app with hot reload
 npx tauri build --no-bundle        # release build: target\release\launcher-app.exe
 ```
+
+`node scripts/release.mjs notes.md` builds a signed release (it needs the signing key).
 
 Everything also works from the command line (`launcher-cli`, run as `cinder`):
 

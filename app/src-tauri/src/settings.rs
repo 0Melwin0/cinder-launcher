@@ -62,6 +62,9 @@ pub struct Settings {
     /// 0 = unlimited.
     pub speed_limit_kbps: u32,
 
+    /// Look for a new Cinder at start and now and then while it runs.
+    pub check_updates: bool,
+
     /// The first-run tour has been shown.
     pub tour_seen: bool,
 }
@@ -96,6 +99,7 @@ impl Default for Settings {
             on_launch: "keep".into(),
             open_logs_on_launch: false,
             speed_limit_kbps: 0,
+            check_updates: true,
             tour_seen: false,
         }
     }

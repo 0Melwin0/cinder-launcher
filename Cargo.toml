@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/launcher-download", "crates/launcher-mc", "crates/launcher-java", "crates/launcher-launch", "crates/launcher-auth", "crates/launcher-instance", "crates/launcher-loaders", "crates/launcher-providers", "crates/launcher-mods", "crates/launcher-modpacks", "crates/launcher-saves", "crates/launcher-server", "crates/launcher-cli", "app/src-tauri"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 

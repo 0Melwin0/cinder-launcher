@@ -13,6 +13,7 @@
   import Accounts from "./pages/Accounts.svelte";
   import Servers from "./pages/Servers.svelte";
   import ServerPage from "./pages/ServerPage.svelte";
+  import UpdateDialog from "./components/UpdateDialog.svelte";
   import QuitDialog from "./components/QuitDialog.svelte";
   import Skins from "./pages/Skins.svelte";
   import Settings from "./pages/Settings.svelte";
@@ -77,6 +78,12 @@
       {/each}
     </nav>
     <div class="spacer"></div>
+    {#if app.update}
+      <button class="update" onclick={() => (app.updateOpen = true)}>
+        <Icon name="download" size={16} />
+        <div class="who-text"><b>Update available</b><span>Cinder {app.update.version}</span></div>
+      </button>
+    {/if}
     <button class="who" onclick={() => go({ name: "accounts" })}>
       <div class="avatar">{(defaultAccount?.name ?? (app.accounts.offline_allowed ? app.settings?.offline_name : "?"))?.[0] ?? "?"}</div>
       <div class="who-text">
@@ -111,6 +118,7 @@
 
 {#if app.newInstanceOpen}<NewInstanceDialog />{/if}
 {#if app.tourOpen}<Tour />{/if}
+{#if app.updateOpen && app.update}<UpdateDialog />{/if}
 {#if app.quitOpen}<QuitDialog />{/if}
 <Toasts />
 
@@ -206,6 +214,18 @@
     border-radius: var(--radius);
     background: var(--surface-1);
     color: var(--text);
+    text-align: left;
+  }
+  .update {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    padding: 9px 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+    color: var(--accent);
     text-align: left;
   }
   .avatar {

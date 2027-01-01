@@ -1,6 +1,6 @@
 // App-wide reactive state. Pages read from here; backend events update it.
 import { listen } from "@tauri-apps/api/event";
-import { api, errorText, type AccountsView, type AppInfo, type BedrockInstall, type GameState, type InstanceSummary, type LaunchAs, type ServerRow, type ServerState, type Settings, type TaskView } from "./api";
+import { api, errorText, type AccountsView, type AppInfo, type BedrockInstall, type GameState, type InstanceSummary, type LaunchAs, type ServerRow, type ServerState, type Settings, type TaskView, type UpdateInfo } from "./api";
 
 export type Route =
   | { name: "home" }
@@ -33,6 +33,9 @@ export const app = $state({
   serverStates: {} as Record<string, ServerState>,
   /** Bedrock Edition on this computer; null: not looked yet. */
   bedrock: null as BedrockInstall[] | null,
+  /** A newer Cinder is out; null: none found. */
+  update: null as UpdateInfo | null,
+  updateOpen: false,
   /** The window was closed while servers run. */
   quitOpen: false,
   /** Bumped whenever instances change; pages re-query on change. */
@@ -111,6 +114,17 @@ export async function stopGame(id: string) {
 
 const findBedrock = () => api.bedrock.installed().then((b) => (app.bedrock = b)).catch(() => {});
 
+/** Look for a new Cinder at start and every 6 hours. Failing is fine: Settings → About says why. */
+async function watchForUpdates() {
+  if (!(await api.updateSupported())) return;
+  const look = async () => {
+    if (!app.settings?.check_updates || app.update) return;
+    app.update = await api.updateCheck().catch(() => null);
+  };
+  look();
+  setInterval(look, 6 * 60 * 60 * 1000);
+}
+
 export async function init() {
   const [info, settings] = await Promise.all([api.appInfo(), api.getSettings()]);
   app.info = info;
@@ -145,4 +159,5 @@ export async function init() {
     findBedrock();
   });
   findBedrock();
+  watchForUpdates();
 }

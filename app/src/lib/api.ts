@@ -126,6 +126,7 @@ export interface Settings {
   default_max_memory_mb: number;
   offline_name: string;
   tour_seen: boolean;
+  check_updates: boolean;
   show_snapshots: boolean;
   library_view: "grid" | "list";
   background: string;
@@ -180,6 +181,12 @@ export interface AppInfo {
   data_dir: string;
   ready_ms: number | null;
   dev_offline: boolean;
+}
+
+/** A newer Cinder on GitHub. */
+export interface UpdateInfo {
+  version: string;
+  notes: string;
 }
 
 export interface DataFolderStatus {
@@ -596,6 +603,11 @@ export const CURSEFORGE_APPLY_URL = "https://forms.monday.com/forms/dce5ccb7afda
 export const api = {
   appReady: () => invoke<AppInfo>("app_ready"),
   appInfo: () => invoke<AppInfo>("app_info"),
+  /** False for a copy built from source: only an installed Cinder updates itself. */
+  updateSupported: () => invoke<boolean>("update_supported"),
+  updateCheck: () => invoke<UpdateInfo | null>("update_check"),
+  /** Closes Cinder and opens the new version; only returns (an error) when something is in the way. */
+  updateInstall: () => invoke<void>("update_install"),
   listInstances: (query: ListQuery) => invoke<InstanceSummary[]>("list_instances", { query }),
   categories: () => invoke<string[]>("categories"),
   syncInstances: () => invoke<void>("sync_instances"),
