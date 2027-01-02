@@ -26,16 +26,16 @@
   $effect(() => {
     api.gameEntries(id).then((list) => {
       entries = list.filter((e) => !HIDDEN.has(e.name)).map((e) => ({ ...e, on: DEFAULT_ON.has(e.name) }));
-    });
+    }, (e) => (error = errorText(e)));
   });
 
   async function run() {
     const ext = format === "modrinth" ? "mrpack" : "zip";
-    const dest = await save({ defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "_")}-${version}.${ext}`, filters: [{ name: "Modpack", extensions: [ext] }] });
-    if (!dest) return;
     busy = true;
     error = null;
     try {
+      const dest = await save({ defaultPath: `${name}-${version}`.replace(/[\\/:*?"<>|]/g, "_") + `.${ext}`, filters: [{ name: "Modpack", extensions: [ext] }] });
+      if (!dest) return;
       report = await api.packExport(id, { format, name, version, author, summary, include: entries.filter((e) => e.on).map((e) => e.name) }, dest);
     } catch (e) {
       error = errorText(e);
