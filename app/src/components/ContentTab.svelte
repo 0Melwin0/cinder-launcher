@@ -4,11 +4,12 @@
   import ContentIcon from "./ContentIcon.svelte";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
+  import Suggestions from "./Suggestions.svelte";
   import { api, errorText, type ContentKind, type ContentUpdate, type InstalledItem } from "../lib/api";
   import { go, toast } from "../lib/store.svelte";
   import { bytes } from "../lib/format";
 
-  let { id, vanilla, server = false }: { id: string; vanilla: boolean; server?: boolean } = $props();
+  let { id, name, vanilla, server = false }: { id: string; name: string; vanilla: boolean; server?: boolean } = $props();
 
   const all: [ContentKind, string][] = [
     ["mod", "Mods"],
@@ -186,6 +187,7 @@
           {/each}
         </div>
       {/if}
+      {#if kind === "mod" && !vanilla && !filter}<Suggestions {id} {name} {items} />{/if}
     </section>
   {/each}
 {/if}

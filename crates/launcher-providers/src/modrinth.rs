@@ -192,22 +192,65 @@ impl Modrinth {
         Ok(list.into_iter().map(|p| (p.id, p.title, p.icon_url.filter(|u| !u.is_empty()))).collect())
     }
 
+    /// Enough about many projects to suggest them as mods.
+    pub async fn mod_cards(&self, ids: &[String]) -> Result<Vec<ModCard>, ProviderError> {
+        let mut out = Vec::new();
+        for chunk in ids.chunks(100) {
+            let list: Vec<RawProject> = self.get(&format!("/projects?ids={}", enc(&serde_json::to_string(chunk).expect("serializable")))).await?;
+            out.extend(list.into_iter().map(|p| ModCard {
+                is_mod: p.project_type == "mod",
+                library: p.categories.iter().any(|c| c == "library"),
+                on_client: runs_on(&p.client_side),
+                on_server: runs_on(&p.server_side),
+                id: p.id,
+                slug: p.slug,
+                title: p.title,
+                description: p.description,
+                icon_url: p.icon_url.filter(|u| !u.is_empty()),
+                downloads: p.downloads,
+                game_versions: p.game_versions,
+                loaders: p.loaders,
+            }));
+        }
+        Ok(out)
+    }
+
     /// Whether projects run on servers: `Some(false)` for client-only ones,
     /// `None` when their authors didn't say.
     pub async fn projects_on_servers(&self, ids: &[String]) -> Result<Vec<(String, Option<bool>)>, ProviderError> {
         let mut out = Vec::new();
         for chunk in ids.chunks(100) {
             let list: Vec<RawProject> = self.get(&format!("/projects?ids={}", enc(&serde_json::to_string(chunk).expect("serializable")))).await?;
-            out.extend(list.into_iter().map(|p| {
-                let on = match p.server_side.as_str() {
-                    "unsupported" => Some(false),
-                    "required" | "optional" => Some(true),
-                    _ => None,
-                };
-                (p.id, on)
-            }));
+            out.extend(list.into_iter().map(|p| (p.id, runs_on(&p.server_side))));
         }
         Ok(out)
+    }
+}
+
+/// What [`Modrinth::mod_cards`] says about a project.
+#[derive(Clone, Debug)]
+pub struct ModCard {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub description: String,
+    pub icon_url: Option<String>,
+    pub downloads: u64,
+    pub is_mod: bool,
+    /// Only there for other mods; does nothing by itself.
+    pub library: bool,
+    /// `None`: its author didn't say.
+    pub on_client: Option<bool>,
+    pub on_server: Option<bool>,
+    pub game_versions: Vec<String>,
+    pub loaders: Vec<String>,
+}
+
+fn runs_on(side: &str) -> Option<bool> {
+    match side {
+        "unsupported" => Some(false),
+        "required" | "optional" => Some(true),
+        _ => None,
     }
 }
 
@@ -300,6 +343,8 @@ struct RawProject {
     categories: Vec<String>,
     #[serde(default)]
     project_type: String,
+    #[serde(default)]
+    client_side: String,
     #[serde(default)]
     server_side: String,
     source_url: Option<String>,

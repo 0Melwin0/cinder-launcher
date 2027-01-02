@@ -108,6 +108,7 @@ fn main() {
             content::content_versions,
             content::content_list,
             content::content_icon,
+            content::content_suggest,
             content::content_plan,
             content::content_install,
             content::content_set_enabled,

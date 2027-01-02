@@ -309,7 +309,7 @@
       </form>
     {:else if current === "mods"}
       {#if running}<p class="hint"><Icon name="alert" size={14} /> Changes to mods count from the next start. Players need the same mods, apart from client-only ones.</p>{/if}
-      <ContentTab {id} vanilla={d.config.loader.type === "vanilla"} server />
+      <ContentTab {id} name={d.config.name} vanilla={d.config.loader.type === "vanilla"} server />
     {:else if current === "players"}
       <section class="card">
         <h3>Playing now</h3>

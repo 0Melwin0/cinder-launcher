@@ -426,6 +426,26 @@ export interface InstallPlan {
   already_installed: string[];
   conflicts: Conflict[];
 }
+export interface Suggestion {
+  id: string;
+  title: string;
+  description: string;
+  icon_url: string | null;
+  downloads: number;
+  page_url: string;
+  /** Packs that have it. */
+  packs: number;
+  /** The installed mod it goes with best, and how many packs have both. */
+  with: string;
+  both: number;
+}
+export interface Suggestions {
+  /** Popular packs compared; 0 when there are too few. */
+  packs: number;
+  /** Installed mods the packs know. */
+  known: number;
+  mods: Suggestion[];
+}
 export interface ContentUpdate {
   kind: ContentKind;
   filename: string;
@@ -695,6 +715,7 @@ export const api = {
   contentVersions: (provider: Provider, id: string, kind: ContentKind, fits: { instanceId?: string; gameVersion?: string; loader?: string } = {}) =>
     invoke<ProjectVersion[]>("content_versions", { provider, id, kind, ...fits }),
   contentList: (instanceId: string) => invoke<InstalledItem[]>("content_list", { instanceId }),
+  contentSuggest: (instanceId: string) => invoke<Suggestions>("content_suggest", { instanceId }),
   contentPlan: (instanceId: string, provider: Provider, kind: ContentKind, project: string, version: string | null) =>
     invoke<InstallPlan>("content_plan", { instanceId, provider, kind, project, version }),
   contentInstall: (instanceId: string, provider: Provider, kind: ContentKind, project: string, version: string | null) =>

@@ -32,6 +32,8 @@ pub struct AppState {
     pub cf_key_loaded: tokio::sync::OnceCell<()>,
     /// Discover categories, "provider:kind" -> list (fetched once per session).
     pub categories: std::sync::Mutex<std::collections::HashMap<String, Vec<launcher_providers::Category>>>,
+    /// What popular packs contain, for "Goes well with your mods".
+    pub pack_mods: launcher_mods::PackMods,
     pub instances: Arc<InstanceManager>,
     /// Local servers, stored the same way in their own folder.
     pub servers: Arc<InstanceManager>,
@@ -82,6 +84,7 @@ impl AppState {
         let accounts = Accounts::new(layout.root().join("accounts.json"), Arc::new(KeyringStore::new(KEYRING_SERVICE)), http);
         let skins = launcher_auth::SkinLibrary::new(layout.root().join("skins"));
         let loaders = launcher_loaders::Loaders::new(engine.clone(), installer.clone());
+        let pack_mods = launcher_mods::PackMods::new(layout.meta().join("pack-mods"));
         Ok(Self {
             layout,
             default_root,
@@ -92,6 +95,7 @@ impl AppState {
             providers: launcher_providers::Providers::new(None),
             cf_key_loaded: tokio::sync::OnceCell::new(),
             categories: Default::default(),
+            pack_mods,
             installer,
             instances: Arc::new(instances),
             servers: Arc::new(servers),

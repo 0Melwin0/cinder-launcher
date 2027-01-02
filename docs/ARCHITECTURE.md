@@ -40,7 +40,7 @@ crates/
   launcher-instance   instance model, isolation, clone, SQLite index                     [implemented]
   launcher-loaders    Fabric / Quilt / Forge / NeoForge installers                       [implemented]
   launcher-providers  Modrinth + CurseForge clients, unified search model                [implemented]
-  launcher-mods       installed content, install plans with dependencies, updates       [implemented; modpacks M6]
+  launcher-mods       installed content, install plans with dependencies, updates, suggestions from popular packs       [implemented; modpacks M6]
   launcher-launch     natives, classpath, arguments, legacy assets, process + log capture [implemented]
 app/                  Tauri 2 shell + Svelte UI                                          [implemented]
 ```

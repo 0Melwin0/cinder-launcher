@@ -25,6 +25,10 @@ pub struct JarMeta {
     /// Declares that it only runs on the client.
     #[serde(default)]
     pub client_only: bool,
+    /// Mods it already contains under their own id, or never runs with
+    /// (Fabric's `provides` and `breaks`).
+    #[serde(default)]
+    pub excludes: Vec<String>,
 }
 
 pub fn read_jar_meta(path: &Path) -> Option<JarMeta> {
@@ -52,6 +56,7 @@ pub fn read_jar_meta(path: &Path) -> Option<JarMeta> {
             icon: icon_path(&ql["metadata"]["icon"]),
             client_only: j["minecraft"]["environment"] == "client",
             loaders: vec![],
+            excludes: vec![],
         });
     }
     if let Some(j) = read("fabric.mod.json").and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) {
@@ -66,6 +71,7 @@ pub fn read_jar_meta(path: &Path) -> Option<JarMeta> {
             icon: icon_path(&j["icon"]),
             client_only: j["environment"] == "client",
             loaders: vec![],
+            excludes: excludes(&j),
         });
     }
     let manifest_version = read("META-INF/MANIFEST.MF").and_then(|m| {
@@ -103,6 +109,7 @@ pub fn read_jar_meta(path: &Path) -> Option<JarMeta> {
                     icon: icon_path(&first["logoFile"]),
                     client_only: first["clientSideOnly"] == true,
                     loaders: vec![],
+                    excludes: vec![],
                 });
             }
         }
@@ -120,6 +127,14 @@ pub fn read_jar_meta(path: &Path) -> Option<JarMeta> {
 
 fn str_of(v: &serde_json::Value) -> String {
     v.as_str().unwrap_or_default().to_string()
+}
+
+/// From a `fabric.mod.json`. Mods it only breaks with in some versions are
+/// left to the version check at install.
+fn excludes(j: &serde_json::Value) -> Vec<String> {
+    let provides = j["provides"].as_array().into_iter().flatten().filter_map(|v| v.as_str());
+    let breaks = j["breaks"].as_object().into_iter().flatten().filter(|(_, v)| *v == "*").map(|(id, _)| id.as_str());
+    provides.chain(breaks).map(str::to_string).collect()
 }
 
 /// People in Fabric's list (names, or objects with a name) or Quilt's map.
@@ -221,6 +236,7 @@ fn toml_mod(text: &str) -> Option<JarMeta> {
         name: text("displayName"),
         version: text("version"),
         loaders: vec![],
+        excludes: vec![],
         description: text("description"),
         authors,
         homepage: link(get("displayURL").and_then(|v| v.as_str())),

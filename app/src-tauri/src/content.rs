@@ -196,6 +196,16 @@ pub async fn content_list(state: S<'_>, instance_id: String) -> Res<Vec<Installe
     Ok(items)
 }
 
+/// Mods that popular packs combine with the installed ones.
+#[tauri::command]
+pub async fn content_suggest(state: S<'_>, instance_id: String) -> Res<launcher_mods::Suggestions> {
+    let inst = instance(&state, &instance_id).await?;
+    let Some(loader) = target(&inst).loader else { return Ok(Default::default()) };
+    let items = list_items(&inst).await?;
+    let server = inst.dir.starts_with(state.servers.root());
+    state.pack_mods.suggest(providers(&state).await, &items, &inst.config.game_version, &loader, server).await.map_err(|e| e.to_string())
+}
+
 /// What installing a project would do (files, dependencies, conflicts).
 #[tauri::command]
 pub async fn content_plan(state: S<'_>, instance_id: String, provider: Provider, kind: ContentKind, project: String, version: Option<String>) -> Res<InstallPlan> {

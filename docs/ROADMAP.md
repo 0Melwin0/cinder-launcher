@@ -145,3 +145,4 @@ hand; CurseForge doesn't say which mods are client-only.
 
 ## M7 — Advanced
 - [ ] Backups, crash-log analysis, log viewer, Java diagnostics, themes, plugin API, launch hooks
+- [x] "Goes well with your mods": mods that share popular Modrinth packs with the ones in an instance (`launcher-mods/src/together.rs`)

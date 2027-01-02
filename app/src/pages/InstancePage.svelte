@@ -293,7 +293,7 @@
       <div class="muted path">{inst.game_dir}</div>
       <PackPanel {id} running={gs?.state === "running"} />
     {:else if current === "content"}
-      <ContentTab {id} vanilla={inst.config.loader.type === "vanilla"} />
+      <ContentTab {id} name={inst.config.name} vanilla={inst.config.loader.type === "vanilla"} />
     {:else if current === "worlds"}
       <WorldsTab {id} running={gs?.state === "running"} />
     {:else if current === "screenshots"}

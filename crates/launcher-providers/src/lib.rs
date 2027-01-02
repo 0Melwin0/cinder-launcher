@@ -16,7 +16,7 @@ pub mod text;
 pub use curseforge::{CurseForge, PackFileInfo};
 pub use error::ProviderError;
 pub use model::*;
-pub use modrinth::Modrinth;
+pub use modrinth::{ModCard, Modrinth};
 
 use serde::de::DeserializeOwned;
 use std::time::Duration;

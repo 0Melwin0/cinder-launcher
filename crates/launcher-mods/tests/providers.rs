@@ -345,6 +345,7 @@ async fn sorts_mods_for_a_server() {
         authors: String::new(),
         homepage: None,
         client_only,
+        excludes: vec![],
         warnings: vec![],
     };
     let items = [
@@ -362,4 +363,96 @@ async fn sorts_mods_for_a_server() {
     let sides: Vec<_> = got.iter().map(|m| (m.title.as_str(), m.side)).collect();
     assert_eq!(sides, [("minimap", Client), ("lib", Server), ("machines", Server), ("handmade", Unknown), ("shader", Client), ("quiet", Unknown), ("Distant Horizons", Client)]);
     assert_eq!(got[1].reason, "machines needs it.");
+}
+
+fn installed(id: &str, title: &str) -> launcher_mods::InstalledItem {
+    launcher_mods::InstalledItem {
+        kind: ContentKind::Mod,
+        filename: format!("{id}.jar"),
+        enabled: true,
+        size: 1,
+        sha1: String::new(),
+        title: title.into(),
+        version: "1".into(),
+        mod_id: None,
+        icon_url: None,
+        source: Some(launcher_mods::Source {
+            provider: Provider::Modrinth,
+            project_id: id.into(),
+            version_id: "v".into(),
+            version_number: "1".into(),
+            title: title.into(),
+            icon_url: None,
+            dependencies: vec![],
+        }),
+        description: String::new(),
+        authors: String::new(),
+        homepage: None,
+        client_only: false,
+        excludes: vec![],
+        warnings: vec![],
+    }
+}
+
+/// Twelve packs, all with `create`. Suggests only mods that fit, and reads the
+/// packs once (the `expect`s below).
+#[tokio::test]
+async fn suggests_what_popular_packs_combine() {
+    let server = MockServer::start().await;
+    let hits: Vec<_> = (0..24)
+        .map(|i| json!({ "project_id": format!("pack{i}"), "slug": "p", "title": "P", "downloads": if i == 23 { 10 } else { 5000 } }))
+        .collect();
+    Mock::given(path("/search")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "hits": hits, "offset": 0, "total_hits": 24 }))).expect(1).mount(&server).await;
+    for i in 0..23 {
+        let mods: &[&str] = if i < 12 { &["create", "addon", "lib", "clientonly", "old", "shader"] } else { &["a", "b", "c", "d", "e"] };
+        let deps: Vec<_> = mods.iter().map(|m| json!({ "project_id": m, "dependency_type": "embedded" })).collect();
+        let pack = format!("pack{i}");
+        Mock::given(path(format!("/project/{pack}/version")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([mr_version("v", &pack, "1", "release", json!(deps), "2026-01-01")])))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let card = |id: &str, kind: &str, cat: &str, server_side: &str, game: &str| {
+        json!({ "id": id, "slug": id, "title": id, "project_type": kind, "categories": [cat], "client_side": "required",
+                "server_side": server_side, "game_versions": [game], "loaders": ["fabric"], "downloads": 7 })
+    };
+    Mock::given(path("/projects"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            card("addon", "mod", "technology", "required", "26.4.1"),
+            card("lib", "mod", "library", "required", "26.4.1"),
+            card("clientonly", "mod", "utility", "unsupported", "26.4.1"),
+            card("old", "mod", "utility", "required", "1.20.1"),
+            card("shader", "shader", "utility", "required", "26.4.1"),
+        ])))
+        .mount(&server)
+        .await;
+    let p = modrinth(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let have = [installed("create", "Create")];
+    let names = |s: &launcher_mods::Suggestions| {
+        let mut n: Vec<String> = s.mods.iter().map(|m| m.id.clone()).collect();
+        n.sort();
+        n
+    };
+
+    let packs = launcher_mods::PackMods::new(dir.path());
+    let s = packs.suggest(&p, &have, "26.4.1", "fabric", false).await.unwrap();
+    assert_eq!((s.packs, s.known), (23, 1), "the pack with 10 downloads is left out");
+    assert_eq!(names(&s), ["addon", "clientonly"]);
+    assert_eq!((s.mods[0].with.as_str(), s.mods[0].both, s.mods[0].packs), ("Create", 12, 12));
+    // From the file this time, for a Quilt server.
+    let s = launcher_mods::PackMods::new(dir.path()).suggest(&p, &have, "26.4.1", "quilt", true).await.unwrap();
+    assert_eq!(names(&s), ["addon"], "client-only mods stay off servers");
+    // The same mod from another site isn't suggested again.
+    let mut local = installed("x", "Addon");
+    local.source = None;
+    let s = packs.suggest(&p, &[have[0].clone(), local], "26.4.1", "fabric", false).await.unwrap();
+    assert_eq!(names(&s), ["clientonly"]);
+    // Nor one that an installed mod already contains.
+    let mut create = installed("create", "Create");
+    create.excludes = vec!["addon".into()];
+    let s = packs.suggest(&p, &[create], "26.4.1", "fabric", false).await.unwrap();
+    assert_eq!(names(&s), ["clientonly"]);
+    assert!(packs.suggest(&p, &[], "26.4.1", "fabric", false).await.unwrap().mods.is_empty());
 }
